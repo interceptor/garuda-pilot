@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Form, Request
 
+from ..analysis import hardening as hardening_mod
 from ..analysis import intrusion as intrusion_mod
 
 router = APIRouter()
@@ -17,6 +18,7 @@ async def _context(request: Request, result, checked_at) -> dict:
         "result": result,
         "checked_at": checked_at,
         "history": history,
+        "tiers": hardening_mod.TIERS,
     }
 
 
@@ -50,6 +52,19 @@ async def intrusion_ack(request: Request, check: str = Form(...), key: str = For
     templates = request.app.state.templates
 
     await intrusion_mod.acknowledge(db, check, key)
+    result, checked_at = await intrusion_mod.load_latest_snapshot(db)
+
+    return templates.TemplateResponse(request, "intrusion_content.html",
+                                      await _context(request, result, checked_at))
+
+
+@router.post("/htmx/hardening-dismiss")
+async def hardening_dismiss(request: Request, key: str = Form(...), dismissed: str = Form("1")):
+    """HTMX: hide a hardening tip ("not for me") or show it again. Changes only garuda-pilot's own database."""
+    db = request.app.state.db
+    templates = request.app.state.templates
+
+    await hardening_mod.set_dismissed(db, key, dismissed == "1")
     result, checked_at = await intrusion_mod.load_latest_snapshot(db)
 
     return templates.TemplateResponse(request, "intrusion_content.html",

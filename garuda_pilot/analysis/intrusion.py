@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-import glob
 import hashlib
 import json
 import os
@@ -79,6 +78,19 @@ class IntrusionResult:
     checks: list[CheckReport] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
     duration_seconds: float = 0.0
+    hardening: list[dict] = field(default_factory=list)   # tips from analysis/hardening.py
+
+    @property
+    def hardening_pass(self) -> int:
+        return sum(1 for t in self.hardening if t.get("status") == "PASS")
+
+    @property
+    def hardening_total(self) -> int:
+        return sum(1 for t in self.hardening if t.get("status") != "UNKNOWN")
+
+    @property
+    def hardening_open(self) -> int:
+        return sum(1 for t in self.hardening if t.get("status") == "TIP" and not t.get("dismissed"))
 
     @property
     def alarm_count(self) -> int:
@@ -113,6 +125,7 @@ class IntrusionResult:
             "checks": [asdict(c) for c in self.checks],
             "findings": [asdict(f) for f in self.findings],
             "duration_seconds": self.duration_seconds,
+            "hardening": self.hardening,
         })
 
     @classmethod
@@ -122,6 +135,7 @@ class IntrusionResult:
             checks=[CheckReport(**c) for c in data.get("checks", [])],
             findings=[Finding(**f) for f in data.get("findings", [])],
             duration_seconds=data.get("duration_seconds", 0.0),
+            hardening=data.get("hardening", []),
         )
 
 
@@ -766,83 +780,7 @@ async def check_temp_executables() -> CheckOutput:
 
 
 # ---------------------------------------------------------------------------
-# 9. Exposure: firewall and sshd settings
-# ---------------------------------------------------------------------------
-
-FIREWALL_UNITS = ("ufw", "firewalld", "nftables", "iptables")
-
-
-def parse_sshd_config(main: Path, _depth: int = 0) -> dict[str, str]:
-    """Global sshd settings, first value wins (as sshd does). Raises OSError if unreadable."""
-    settings: dict[str, str] = {}
-    for raw in main.read_text(errors="replace").splitlines():
-        line = raw.split("#", 1)[0].strip()
-        if not line:
-            continue
-        parts = line.replace("=", " ", 1).split(None, 1)
-        keyword = parts[0].lower()
-        value = parts[1].strip().strip('"') if len(parts) > 1 else ""
-        if keyword == "match":
-            break
-        if keyword == "include" and _depth < 4:
-            for pattern in value.split():
-                if not pattern.startswith("/"):
-                    pattern = str(main.parent / pattern) if _depth else f"/etc/ssh/{pattern}"
-                for included in sorted(glob.glob(pattern)):
-                    try:
-                        for k, v in parse_sshd_config(Path(included), _depth + 1).items():
-                            settings.setdefault(k, v)
-                    except OSError:
-                        continue
-            continue
-        settings.setdefault(keyword, value)
-    return settings
-
-
-def exposure_items(firewall_active: bool, listeners: list[Listener],
-                   sshd_active: bool, sshd: dict[str, str] | None) -> list[Item]:
-    items = []
-    open_tcp = sorted({l.port for l in listeners if l.proto == "tcp" and l.wildcard})
-    if not firewall_active and open_tcp:
-        shown = ", ".join(map(str, open_tcp[:12])) + (" ..." if len(open_tcp) > 12 else "")
-        items.append(Item(
-            key="no-firewall",
-            label=f"No firewall service is active ({', '.join(FIREWALL_UNITS)}) while TCP ports listen on all interfaces: {shown}",
-            reason="every machine on your networks can reach these ports", seed=False))
-    if sshd_active and sshd is not None:
-        if sshd.get("passwordauthentication", "yes").lower() != "no":
-            items.append(Item(
-                key="sshd-password-login",
-                label="The SSH server is running and accepts password logins",
-                reason="passwords can be guessed; key-only login cannot", seed=False))
-        if sshd.get("permitrootlogin", "prohibit-password").lower() == "yes":
-            items.append(Item(
-                key="sshd-root-password-login",
-                label="The SSH server allows root to log in with a password",
-                reason="root is the first account attackers try", seed=False))
-    return items
-
-
-async def check_exposure(sshd_config: Path = Path("/etc/ssh/sshd_config")) -> CheckOutput:
-    out = CheckOutput()
-    fw = await _run("systemctl", "is-active", *FIREWALL_UNITS)
-    firewall_active = fw is not None and any(l.strip() == "active" for l in fw[1].splitlines())
-    ssh = await _run("systemctl", "is-active", "sshd.service", "sshd.socket", "ssh.service", "ssh.socket")
-    sshd_active = ssh is not None and any(l.strip() == "active" for l in ssh[1].splitlines())
-    listeners = await _listeners() or []
-    settings: dict[str, str] | None = None
-    if sshd_active:
-        try:
-            settings = parse_sshd_config(sshd_config)
-        except OSError:
-            out.notes.append(f"The SSH server is running but {sshd_config} is not readable without root.")
-    out.items = exposure_items(firewall_active, listeners, sshd_active, settings)
-    out.notes.append("Only firewall services are checked. Rules loaded by other programs (Docker, Tailscale) are not visible without root.")
-    return out
-
-
-# ---------------------------------------------------------------------------
-# 10. Accounts
+# 9. Accounts
 # ---------------------------------------------------------------------------
 
 PRIVILEGED_GROUPS = ("wheel", "sudo", "docker")
@@ -895,7 +833,6 @@ CHECKS = [
     ("scheduled", "Scheduled jobs and autostart", check_scheduled),
     ("ssh_keys", "SSH keys allowed to log in", check_ssh_keys),
     ("temp_executables", "Executables in temp folders", check_temp_executables),
-    ("exposure", "Exposure (firewall, SSH server)", check_exposure),
     ("accounts", "Accounts and privileged groups", check_accounts),
 ]
 CHECK_TITLES = {name: title for name, title, _ in CHECKS}
@@ -976,9 +913,13 @@ _run_lock = asyncio.Lock()
 
 
 async def run_checks(db) -> IntrusionResult:
-    """Run every check and compare with the baseline. Does not store the result."""
+    """Run the intrusion checks and the hardening tips. Does not store the result."""
+    from . import hardening   # imported here: hardening itself imports this module
+
     start = time.monotonic()
-    result = await evaluate(db, await collect())
+    outputs, tips = await asyncio.gather(collect(), hardening.collect(db))
+    result = await evaluate(db, outputs)
+    result.hardening = tips
     result.duration_seconds = round(time.monotonic() - start, 2)
     return result
 

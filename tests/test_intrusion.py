@@ -15,6 +15,9 @@ from fastapi import FastAPI
 from fastapi.templating import Jinja2Templates
 from fastapi.testclient import TestClient
 
+from dataclasses import asdict
+
+from garuda_pilot.analysis import hardening
 from garuda_pilot.analysis import intrusion as it
 from garuda_pilot.analysis.intrusion import ALARM, LOOK, CheckOutput, Item, Listener
 from garuda_pilot.db import SCHEMA_VERSION, Database
@@ -366,49 +369,7 @@ def test_temp_items():
     assert by_key["folder:/tmp/proj"].seed
 
 
-# --- 9. exposure -----------------------------------------------------------
-
-def test_parse_sshd_config_first_value_wins(tmp_path):
-    (tmp_path / "conf.d").mkdir()
-    (tmp_path / "conf.d/10-a.conf").write_text("PasswordAuthentication no\n")
-    (tmp_path / "conf.d/20-b.conf").write_text("PasswordAuthentication yes\nPermitRootLogin yes\n")
-    main = tmp_path / "sshd_config"
-    main.write_text(
-        "# comment\n"
-        f"Include {tmp_path}/conf.d/*.conf\n"
-        "PermitRootLogin no   # later value loses\n"
-        "KbdInteractiveAuthentication=no\n"
-        "Match User git\n"
-        "    X11Forwarding yes\n"
-    )
-    settings = it.parse_sshd_config(main)
-    assert settings["passwordauthentication"] == "no"
-    assert settings["permitrootlogin"] == "yes"
-    assert settings["kbdinteractiveauthentication"] == "no"
-    assert "x11forwarding" not in settings
-    with pytest.raises(OSError):
-        it.parse_sshd_config(tmp_path / "missing")
-
-
-def test_exposure_items():
-    listeners = [Listener("tcp", "0.0.0.0", 22), Listener("tcp", "[::]", 445),
-                 Listener("tcp", "127.0.0.1", 8080), Listener("udp", "0.0.0.0", 137)]
-    keys = lambda items: {i.key for i in items}
-
-    worst = it.exposure_items(False, listeners, True, {"permitrootlogin": "yes"})
-    assert keys(worst) == {"no-firewall", "sshd-password-login", "sshd-root-password-login"}
-    assert "22, 445" in worst[0].label and "8080" not in worst[0].label
-    assert all(not i.seed and i.level == LOOK for i in worst)
-
-    assert keys(it.exposure_items(True, listeners, True, {"passwordauthentication": "no"})) == set()
-    assert keys(it.exposure_items(False, [Listener("tcp", "127.0.0.1", 22)], False, None)) == set()
-    # sshd running but config unreadable: no guess about its settings
-    assert keys(it.exposure_items(True, listeners, True, None)) == set()
-    # default PermitRootLogin (prohibit-password) is not a finding
-    assert keys(it.exposure_items(True, listeners, True, {})) == {"sshd-password-login"}
-
-
-# --- 10. accounts ----------------------------------------------------------
+# --- 9. accounts ----------------------------------------------------------
 
 def test_account_items():
     passwd = (
@@ -562,6 +523,11 @@ def test_collect_turns_crash_into_error(monkeypatch):
     assert "boom" in collected["b"].error
 
 
+def test_old_snapshot_without_hardening_still_loads():
+    result = it.IntrusionResult.from_json('{"checks": [], "findings": [], "duration_seconds": 1.0}')
+    assert result.hardening == [] and result.hardening_total == 0 and result.hardening_open == 0
+
+
 def test_latest_or_run_does_not_run_twice(tmp_path, monkeypatch):
     """A page visit during the startup run waits for it instead of starting another."""
     calls = []
@@ -572,6 +538,10 @@ def test_latest_or_run_does_not_run_twice(tmp_path, monkeypatch):
         return {"ports": CheckOutput(items=[Item("tcp:22:?", "ssh")])}
     monkeypatch.setattr(it, "collect", slow_collect)
     monkeypatch.setattr(it, "_run_lock", None)
+
+    async def no_tips(db):
+        return []
+    monkeypatch.setattr(hardening, "collect", no_tips)
 
     async def body():
         it._run_lock = asyncio.Lock()
@@ -600,6 +570,15 @@ def client(tmp_path, monkeypatch):
     async def fake_collect():
         return {"ports": CheckOutput(items=list(state["items"]), notes=["not visible without root"])}
     monkeypatch.setattr(it, "collect", fake_collect)
+
+    async def fake_tips(db):
+        dismissed = await hardening.dismissed_keys(db)
+        tips = [hardening.make_tip("firewall", hardening.TIP, "No firewall <service> is active."),
+                hardening.make_tip("permissions", hardening.PASS, "Readable by you only.")]
+        for tip in tips:
+            tip.dismissed = tip.key in dismissed
+        return [asdict(t) for t in tips]
+    monkeypatch.setattr(hardening, "collect", fake_tips)
 
     app = FastAPI()
     app.include_router(intrusion_routes.router)
@@ -643,3 +622,24 @@ def test_refresh_reports_new_item_and_ack_clears_it(client):
 
 def test_ack_requires_fields(client):
     assert client.post("/htmx/intrusion-ack", data={"check": "ports"}).status_code == 422
+
+
+def test_hardening_section_and_dismiss(client):
+    resp = client.get("/intrusion")
+    assert "Hardening" in resp.text and "1 of 2 pass" in resp.text and "1 open tip" in resp.text
+    assert "No firewall &lt;service&gt; is active." in resp.text
+    assert "Not for me" in resp.text and "sudo ufw enable" in resp.text
+    assert "Nothing new" in resp.text                  # tips do not count as findings
+
+    resp = client.post("/htmx/hardening-dismiss", data={"key": "firewall"})
+    assert resp.status_code == 200
+    assert "0 open tips" in resp.text and "Show again" in resp.text and "NOT FOR ME" in resp.text
+
+    resp = client.post("/htmx/intrusion-refresh")      # stays dismissed on the next run
+    assert "0 open tips" in resp.text
+
+    resp = client.post("/htmx/hardening-dismiss", data={"key": "firewall", "dismissed": "0"})
+    assert "1 open tip" in resp.text and "Show again" not in resp.text
+
+    assert client.post("/htmx/hardening-dismiss", data={"key": "no-such-tip"}).status_code == 200
+    assert client.post("/htmx/hardening-dismiss", data={}).status_code == 422

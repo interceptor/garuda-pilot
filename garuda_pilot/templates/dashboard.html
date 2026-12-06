@@ -89,6 +89,9 @@
                 <div class="value" style="color: var(--warning);">{{ intrusion_result.look_count }}</div>
                 <div class="detail">{{ intrusion_result.look_count }} new item{{ "s" if intrusion_result.look_count != 1 else "" }} to look at</div>
             {% endif %}
+            {% if intrusion_result.hardening %}
+                <div class="detail">Hardening: {{ intrusion_result.hardening_pass }} of {{ intrusion_result.hardening_total }} pass, {{ intrusion_result.hardening_open }} open tip{{ "s" if intrusion_result.hardening_open != 1 else "" }}</div>
+            {% endif %}
         {% else %}
             <div class="value">—</div>
             <div class="detail">Not checked yet</div>

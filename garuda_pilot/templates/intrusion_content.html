@@ -110,6 +110,57 @@
 </details>
 {% endfor %}
 
+{% if result.hardening %}
+<h3 style="margin-top: 30px; color: var(--accent);">Hardening</h3>
+<p style="color: var(--text-muted); font-size: 0.85em; margin-top: 4px;">
+    How this machine is set up, most important first. {{ result.hardening_pass }} of {{ result.hardening_total }} pass,
+    {{ result.hardening_open }} open tip{{ "s" if result.hardening_open != 1 else "" }}.
+    Tips are not alarms and nothing is changed for you; each fix is text to copy.
+</p>
+{% for tier, tier_title in tiers.items() %}
+<h4 style="margin-top: 16px; font-size: 0.9em; color: var(--text-muted);">{{ tier }}. {{ tier_title }}</h4>
+{% for t in result.hardening if t.tier == tier %}
+<details style="margin-top: 6px; background: var(--bg-secondary); border-radius: 4px; padding: 8px 12px;{% if t.dismissed %} opacity: 0.6;{% endif %}"
+         {% if t.status == "TIP" and not t.dismissed %}open{% endif %}>
+    <summary style="cursor: pointer;">
+        {% if t.status == "PASS" %}
+            <span style="color: var(--green);">&#10003;</span>
+        {% elif t.status == "TIP" %}
+            <span class="health-sev {{ 'health-sev-info' if t.dismissed else 'health-sev-high' }}">{{ "NOT FOR ME" if t.dismissed else "TIP" }}</span>
+        {% elif t.status == "INFO" %}
+            <span class="health-sev health-sev-info">INFO</span>
+        {% else %}
+            <span style="color: var(--text-muted);">?</span>
+        {% endif %}
+        {{ t.title }}
+        <span style="color: var(--text-muted); font-size: 0.85em;">{{ t.detail }}</span>
+    </summary>
+    {% if t.status != "PASS" %}
+    <div style="font-size: 0.88em; margin-top: 8px;">
+        <p><strong>Why:</strong> {{ t.why }}</p>
+        {% if t.cost %}<p style="margin-top: 4px;"><strong>What it costs:</strong> {{ t.cost }}</p>{% endif %}
+        {% if t.fix %}
+        <pre style="margin-top: 8px; padding: 10px; background: var(--bg-primary); border-radius: 4px; white-space: pre-wrap; font-size: 0.95em;">{{ t.fix }}</pre>
+        {% endif %}
+        <p style="margin-top: 8px;">
+            {% if t.link %}<a href="{{ t.link }}" target="_blank" rel="noopener" style="color: var(--accent);">Arch wiki</a>{% endif %}
+            {% if t.status == "TIP" %}
+            <button class="btn btn-sm btn-secondary" style="margin-left: 12px;"
+                    hx-post="/htmx/hardening-dismiss"
+                    hx-vals='{{ {"key": t.key, "dismissed": "0" if t.dismissed else "1"} | tojson }}'
+                    hx-target="#intrusion-content" hx-swap="innerHTML"
+                    title="Only hides or shows this tip. Changes nothing on the system.">
+                {{ "Show again" if t.dismissed else "Not for me" }}
+            </button>
+            {% endif %}
+        </p>
+    </div>
+    {% endif %}
+</details>
+{% endfor %}
+{% endfor %}
+{% endif %}
+
 {% endif %}
 
 {% if history %}
