@@ -76,6 +76,25 @@
         {% endif %}
     </a>
 
+    <a href="/intrusion" class="card" style="text-decoration: none; color: inherit;">
+        <h3>Intrusion Check</h3>
+        {% if intrusion_result %}
+            {% if intrusion_result.all_clear %}
+                <div class="value" style="color: var(--green);">OK</div>
+                <div class="detail">Nothing new since the last check</div>
+            {% elif intrusion_result.alarm_count %}
+                <div class="value" style="color: var(--red);">{{ intrusion_result.alarm_count }}</div>
+                <div class="detail">{{ intrusion_result.alarm_count }} alarm{{ "s" if intrusion_result.alarm_count != 1 else "" }}{% if intrusion_result.look_count %}, {{ intrusion_result.look_count }} to look at{% endif %}</div>
+            {% else %}
+                <div class="value" style="color: var(--warning);">{{ intrusion_result.look_count }}</div>
+                <div class="detail">{{ intrusion_result.look_count }} new item{{ "s" if intrusion_result.look_count != 1 else "" }} to look at</div>
+            {% endif %}
+        {% else %}
+            <div class="value">—</div>
+            <div class="detail">Not checked yet</div>
+        {% endif %}
+    </a>
+
     <div class="card">
         <h3>Database Backup</h3>
         {% if last_backup %}

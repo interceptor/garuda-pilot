@@ -5,7 +5,7 @@ from __future__ import annotations
 import aiosqlite
 from pathlib import Path
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 # Only _meta is created outside migrations. Everything else is in versioned
 # migration blocks so fresh installs and upgrades follow the identical path
@@ -244,6 +244,27 @@ class Database:
             await self._db.execute(
                 "INSERT OR REPLACE INTO _meta (key, value) VALUES ('needs_explicit_backfill', '1')"
             )
+
+        if from_version < 8:
+            # v8: intrusion checks — baseline of known items + stored results
+            await self._db.executescript("""
+                CREATE TABLE IF NOT EXISTS intrusion_baseline (
+                    check_name      TEXT NOT NULL,
+                    item_key        TEXT NOT NULL,
+                    label           TEXT NOT NULL,
+                    first_seen      TEXT NOT NULL,
+                    last_seen       TEXT NOT NULL,
+                    acknowledged_at TEXT,
+                    PRIMARY KEY (check_name, item_key)
+                );
+
+                CREATE TABLE IF NOT EXISTS intrusion_snapshots (
+                    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                    checked_at TEXT NOT NULL,
+                    source     TEXT DEFAULT 'auto',
+                    results    TEXT NOT NULL
+                );
+            """)
 
         if from_version < 5:
             # v5: fix for databases created fresh at v4, which bypassed the v3

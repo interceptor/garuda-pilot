@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 
 from ..analysis import health as health_mod
+from ..analysis import intrusion as intrusion_mod
 from .about import _list_backups
 
 router = APIRouter()
@@ -35,6 +36,9 @@ async def dashboard(request: Request):
     # Latest health status
     health_result, health_checked = await health_mod.load_latest_snapshot(db)
 
+    # Latest intrusion check result
+    intrusion_result, intrusion_checked = await intrusion_mod.load_latest_snapshot(db)
+
     # Security advisory counts (https://security.archlinux.org/)
     vuln_row = await db.fetchone(
         "SELECT COUNT(*) as cnt FROM security_advisories WHERE status = 'Vulnerable'"
@@ -57,6 +61,8 @@ async def dashboard(request: Request):
         "news_count": news_count,
         "health_result": health_result,
         "health_checked": health_checked,
+        "intrusion_result": intrusion_result,
+        "intrusion_checked": intrusion_checked,
         "vuln_count": vuln_count,
         "total_sec_count": total_sec_count,
         "last_backup": last_backup,

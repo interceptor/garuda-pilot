@@ -1,0 +1,145 @@
+{% if not result %}
+<div class="info-box">
+    <h3>No result</h3>
+    <p>No check has been stored yet. Press "Run Intrusion Check".</p>
+</div>
+{% else %}
+
+{% if checked_at %}
+<p style="color: var(--text-muted); font-size: 0.85em; margin-bottom: 10px;">
+    Last checked {{ checked_at[:19] | replace("T", " ") }} UTC{% if result.duration_seconds %} in {{ "%.1f" | format(result.duration_seconds) }}s{% endif %}
+</p>
+{% endif %}
+
+{% if result.all_clear %}
+<div class="health-status health-ok">
+    <div class="health-icon">OK</div>
+    <div>
+        <h3>Nothing new</h3>
+        <p>{{ result.checks | length }} checks ran. Everything they saw is already known.</p>
+    </div>
+</div>
+{% else %}
+<div class="health-status {{ 'health-critical' if result.alarm_count else 'health-low' }}">
+    <div class="health-icon">{{ result.worst_level }}</div>
+    <div>
+        <h3>{{ result.findings | length }} finding{{ "s" if result.findings | length != 1 else "" }}</h3>
+        <p>
+            {% if result.alarm_count %}<span class="health-sev health-sev-critical">{{ result.alarm_count }} ALARM</span>{% endif %}
+            {% if result.look_count %}<span class="health-sev health-sev-low">{{ result.look_count }} LOOK</span>{% endif %}
+        </p>
+    </div>
+</div>
+{% endif %}
+
+{% if result.first_run %}
+<div class="health-trend">
+    <h3>First run</h3>
+    <p style="color: var(--text-muted); font-size: 0.9em;">
+        What exists today was recorded as known. Only items that match a bad pattern are listed now;
+        from the next check on, anything new is reported. The full list of recorded items is under each check below.
+    </p>
+</div>
+{% endif %}
+
+{% if result.findings %}
+<table>
+<thead>
+<tr>
+    <th style="width: 90px;">Level</th>
+    <th style="width: 220px;">Check</th>
+    <th>Finding</th>
+    <th style="width: 130px;"></th>
+</tr>
+</thead>
+<tbody>
+{% for f in result.findings %}
+<tr>
+    <td><span class="health-sev {{ 'health-sev-critical' if f.level == 'ALARM' else 'health-sev-low' }}">{{ f.level }}</span></td>
+    <td>{{ f.title }}</td>
+    <td>
+        {{ f.label }}
+        {% if f.reason %}<div style="color: var(--text-muted); font-size: 0.85em;">Why: {{ f.reason }}</div>{% endif %}
+    </td>
+    <td>
+        <button class="btn btn-sm btn-secondary"
+                hx-post="/htmx/intrusion-ack"
+                hx-vals='{{ {"check": f.check, "key": f.key} | tojson }}'
+                hx-target="#intrusion-content" hx-swap="innerHTML"
+                title="Stop reporting this item. Changes nothing on the system.">
+            This is known
+        </button>
+    </td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+
+<h3 style="margin-top: 24px; color: var(--accent);">All Checks</h3>
+{% for c in result.checks %}
+<details style="margin-top: 6px; background: var(--bg-secondary); border-radius: 4px; padding: 8px 12px;">
+    <summary style="cursor: pointer;">
+        {% if c.status == "OK" %}
+            <span style="color: var(--green);">&#10003;</span>
+        {% elif c.status == "ERROR" %}
+            <span style="color: var(--warning);">!</span>
+        {% else %}
+            <span class="health-sev {{ 'health-sev-critical' if c.status == 'ALARM' else 'health-sev-low' }}">{{ c.status }}</span>
+        {% endif %}
+        {{ c.title }}
+        <span style="color: var(--text-muted); font-size: 0.85em;">
+            {% if c.error %}could not run{% else %}{{ c.total_items }} item{{ "s" if c.total_items != 1 else "" }} seen, {{ c.known | length }} known{% endif %}
+        </span>
+    </summary>
+    {% if c.error %}
+    <p style="color: var(--warning); font-size: 0.9em; margin-top: 8px;">{{ c.error }}</p>
+    {% endif %}
+    {% for note in c.notes %}
+    <p style="color: var(--text-muted); font-size: 0.85em; margin-top: 8px;">Note: {{ note }}</p>
+    {% endfor %}
+    {% if c.known %}
+    <ul style="margin: 8px 0 4px 20px; font-size: 0.85em;">
+        {% for label in c.known %}
+        <li>{{ label }}</li>
+        {% endfor %}
+    </ul>
+    {% elif not c.error %}
+    <p style="color: var(--text-muted); font-size: 0.85em; margin-top: 8px;">Nothing recorded as known.</p>
+    {% endif %}
+</details>
+{% endfor %}
+
+{% endif %}
+
+{% if history %}
+<h3 style="margin-top: 30px; color: var(--accent);">Check History</h3>
+<table style="margin-top: 10px;">
+<thead>
+<tr>
+    <th>Date</th>
+    <th>Source</th>
+    <th>Status</th>
+    <th>Alarm</th>
+    <th>Look</th>
+</tr>
+</thead>
+<tbody>
+{% for snap in history %}
+<tr>
+    <td>{{ snap.checked_at[:19] | replace("T", " ") }}</td>
+    <td>{{ snap.source }}</td>
+    <td>
+        {% if snap.worst_level == "OK" %}
+            <span style="color: var(--green);">OK</span>
+        {% else %}
+            <span class="health-sev {{ 'health-sev-critical' if snap.worst_level == 'ALARM' else 'health-sev-low' }}">{{ snap.worst_level }}</span>
+        {% endif %}
+    </td>
+    <td>{{ snap.alarm_count }}</td>
+    <td>{{ snap.look_count }}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}

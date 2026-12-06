@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from . import __version__
 from .config import Config
 from .db import Database
 from .pacman import log_parser, categorizer
-from .analysis import hardware, flatpak_parser, pipx_parser
+from .analysis import hardware, flatpak_parser, pipx_parser, intrusion
 
 PKG_DIR = Path(__file__).parent
 
@@ -46,10 +47,30 @@ async def lifespan(app: FastAPI):
     await hardware.store_profile(db, hw)
     print(f"Hardware: GPU={hw.gpu_vendor or 'unknown'} kernel={hw.kernel} nvidia_loaded={hw.nvidia_module_loaded}")
 
+    # Intrusion checks run in the background so startup is not held up
+    intrusion_task = asyncio.create_task(_run_intrusion_checks(db))
+
     yield
 
     # Shutdown
+    intrusion_task.cancel()
+    try:
+        await intrusion_task
+    except asyncio.CancelledError:
+        pass
     await db.close()
+
+
+async def _run_intrusion_checks(db: Database) -> None:
+    """Run the intrusion checks once at startup and store the result."""
+    try:
+        result, _ = await intrusion.run_and_store(db, source="startup")
+        print(f"Intrusion checks: {result.worst_level} "
+              f"({result.alarm_count} alarm, {result.look_count} to look at)")
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        print(f"Intrusion checks failed: {e!r}")
 
 
 async def _store_log_events(db: Database, txn_id: int, txn: log_parser.ParsedTransaction) -> None:
@@ -292,13 +313,14 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.state.templates = templates
 
     # Register routes
-    from .routes import dashboard, history, preview, news, health, security, changelog, about, snapshots, pacnew, settings, packages
+    from .routes import dashboard, history, preview, news, health, security, changelog, about, snapshots, pacnew, settings, packages, intrusion as intrusion_routes
     app.include_router(dashboard.router)
     app.include_router(history.router)
     app.include_router(preview.router)
     app.include_router(news.router)
     app.include_router(health.router)
     app.include_router(security.router)
+    app.include_router(intrusion_routes.router)
     app.include_router(snapshots.router)
     app.include_router(pacnew.router)
     app.include_router(packages.router)

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Intrusion Check - garuda-pilot{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Intrusion Check</h1>
+    <p class="subtitle">
+        Read-only checks for signs that someone else uses this machine. Reports what is new since the last check.
+    </p>
+</div>
+
+<div class="toolbar">
+    <button class="btn btn-accent" hx-post="/htmx/intrusion-refresh"
+            hx-target="#intrusion-content" hx-swap="innerHTML"
+            hx-indicator="#intrusion-spinner">
+        Run Intrusion Check
+        <span id="intrusion-spinner" class="htmx-indicator"><span class="spinner"></span></span>
+    </button>
+    <span style="color: var(--text-muted); font-size: 0.85em;">
+        Nothing is changed on the system. Runs without root; what root alone could see is listed per check.
+    </span>
+</div>
+
+<div id="intrusion-content">
+{% include "intrusion_content.html" %}
+</div>
+{% endblock %}
