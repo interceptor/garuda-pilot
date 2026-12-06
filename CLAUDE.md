@@ -38,11 +38,13 @@ poetry run pytest tests/test_foo.py::test_bar   # single test
 
 **Risk scoring** (`analysis/risk.py:score_package`): additive 0-100. Base weights by category (kernel=40, graphics=30, system=25, mesa=20, xorg=15), plus CVE severity, news mentions, Garuda news, flagged-outdated, high dep count, nvidia+kernel combo, major version bump. Trivial packages cap at 5; patch-only at 10.
 
-**DB schema** (`db.py`): schema version 7. Only `_meta` is created outside migrations. Fresh installs start at version 0 and run ALL migration blocks — same path as upgrades, guaranteeing identical schema. To add a column or table: add a new `if from_version < N:` block, bump `SCHEMA_VERSION` to N, use `CREATE TABLE IF NOT EXISTS` for new tables and `ALTER TABLE` wrapped in `try/except` for new columns. Never edit an existing migration block. Key tables: `transactions` (+ `source`: log/flatpak/pipx) + `package_operations` (+ `is_explicit` flag) (history), `pending_updates` (current check results), `transaction_logs` (warnings/scriptlet/command per txn), `security_advisories`, `news`, `garuda_news`, `health_snapshots`, `hardware_profile`, `_meta` (key/value flags: `schema_version`, `needs_log_backfill`, `flatpak_cursor`, `needs_explicit_backfill`). v6 migration drops the hard UNIQUE constraint on transactions to allow flatpak/pipx rows with NULL log_line_start.
+**DB schema** (`db.py`): schema version 8. Only `_meta` is created outside migrations. Fresh installs start at version 0 and run ALL migration blocks — same path as upgrades, guaranteeing identical schema. To add a column or table: add a new `if from_version < N:` block, bump `SCHEMA_VERSION` to N, use `CREATE TABLE IF NOT EXISTS` for new tables and `ALTER TABLE` wrapped in `try/except` for new columns. Never edit an existing migration block. Key tables: `transactions` (+ `source`: log/flatpak/pipx) + `package_operations` (+ `is_explicit` flag) (history), `pending_updates` (current check results), `transaction_logs` (warnings/scriptlet/command per txn), `security_advisories`, `news`, `garuda_news`, `health_snapshots`, `intrusion_baseline` (known/accepted items per check, also dismissed hardening tips under check_name `hardening`), `intrusion_snapshots`, `hardware_profile`, `_meta` (key/value flags: `schema_version`, `needs_log_backfill`, `flatpak_cursor`, `needs_explicit_backfill`). v6 migration drops the hard UNIQUE constraint on transactions to allow flatpak/pipx rows with NULL log_line_start.
 
 **Pacman log parsing** (`pacman/log_parser.py`): incremental — tracks `log_line_end` in DB so only new lines are parsed on each startup. Regex-based line-by-line; `from_line=0` for full re-parse (used during backfill).
 
 **Transaction type classification** (`routes/history.py`): `_classify_transaction(source, cmd, removed)` — source override for flatpak/pipx; falls through to `_classify_command(cmd)` for pacman log entries. Types: system-upgrade, manual-install, manual-remove, aur-install, aur-helper, garuda-internal, mhwd, flatpak-install, flatpak-remove, pipx-install, other, unknown.
+
+**Intrusion check + hardening** (`analysis/intrusion.py`, `analysis/hardening.py`, `routes/intrusion.py`): read-only, no root. Intrusion checks return `Item(key, label, level, reason, seed)`; `evaluate()` compares with `intrusion_baseline` (first run of a check seeds `seed=True` items as known, tracked by `_meta` keys `intrusion_seeded:<check>`). Hardening tips are static posture (`META` table + one pure `*_tip()` function per tip), stored in the same snapshot JSON, never counted as findings. Runs as a background task at startup (`run_and_store`), on first page visit (`latest_or_run`) and on demand; one run at a time. Tests: `tests/test_intrusion.py`, `tests/test_hardening.py`.
 
 **Explicit package flag** (`package_operations.is_explicit`): set on every startup by cross-referencing `pacman -Qe`. Used in history detail view to badge installed packages as `explicit` or `dep`.
 
@@ -72,13 +74,13 @@ garuda_pilot/
 ├── __main__.py          # CLI entry point
 ├── app.py               # FastAPI app factory + lifespan (startup logic here)
 ├── config.py            # TOML config (~/.config/garuda-pilot/config.toml)
-├── db.py                # SQLite async wrapper, schema v7, migrations
+├── db.py                # SQLite async wrapper, schema v8, migrations
 ├── models.py            # Pydantic models
 ├── pacman/              # checkupdates, query, log_parser, categorizer, lock
 ├── analysis/            # hardware, risk, news, garuda_news, security, health, pkg_api,
-│                        # flatpak_parser, pipx_parser, snapshots, pacnew
+│                        # flatpak_parser, pipx_parser, snapshots, pacnew, intrusion, hardening
 ├── routes/              # dashboard, preview, history, news, health, security,
-│                        # changelog, about, snapshots, pacnew, settings, packages
+│                        # changelog, about, snapshots, pacnew, settings, packages, intrusion
 ├── templates/           # Jinja2; full pages extend base.html; partials are standalone
 └── static/              # htmx.min.js, style.css, diff2html, highlight.js
 ```
