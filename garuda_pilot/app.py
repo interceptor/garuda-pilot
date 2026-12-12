@@ -14,7 +14,7 @@ from . import __version__
 from .config import Config
 from .db import Database
 from .pacman import log_parser, categorizer
-from .analysis import hardware, flatpak_parser, pipx_parser, intrusion
+from .analysis import hardware, flatpak_parser, pipx_parser, intrusion, ai_usage
 
 PKG_DIR = Path(__file__).parent
 
@@ -50,15 +50,32 @@ async def lifespan(app: FastAPI):
     # Intrusion checks run in the background so startup is not held up
     intrusion_task = asyncio.create_task(_run_intrusion_checks(db))
 
+    # Claude Code usage is imported in the background too (first run reads every session log)
+    ai_task = asyncio.create_task(_import_ai_usage(db, config))
+
     yield
 
     # Shutdown
-    intrusion_task.cancel()
-    try:
-        await intrusion_task
-    except asyncio.CancelledError:
-        pass
+    for task in (intrusion_task, ai_task):
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
     await db.close()
+
+
+async def _import_ai_usage(db: Database, config: Config) -> None:
+    """Import new Claude Code usage from the session logs, if Claude Code is installed."""
+    if not ai_usage.claude_available(config.claude_dir):
+        return
+    try:
+        count = await ai_usage.import_logs(db, config.claude_dir)
+        print(f"AI usage: {count} new usage lines read from the Claude Code session logs")
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        print(f"AI usage import failed: {e!r}")
 
 
 async def _run_intrusion_checks(db: Database) -> None:
@@ -311,9 +328,11 @@ def create_app(config: Config | None = None) -> FastAPI:
     # Templates
     templates = Jinja2Templates(directory=PKG_DIR / "templates")
     app.state.templates = templates
+    # Nav entry and dashboard card for the AI Tooling page appear only with Claude Code installed
+    templates.env.globals["ai_available"] = ai_usage.claude_available(config.claude_dir)
 
     # Register routes
-    from .routes import dashboard, history, preview, news, health, security, changelog, about, snapshots, pacnew, settings, packages, intrusion as intrusion_routes
+    from .routes import dashboard, history, preview, news, health, security, changelog, about, snapshots, pacnew, settings, packages, ai as ai_routes, intrusion as intrusion_routes
     app.include_router(dashboard.router)
     app.include_router(history.router)
     app.include_router(preview.router)
@@ -321,6 +340,7 @@ def create_app(config: Config | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(security.router)
     app.include_router(intrusion_routes.router)
+    app.include_router(ai_routes.router)
     app.include_router(snapshots.router)
     app.include_router(pacnew.router)
     app.include_router(packages.router)

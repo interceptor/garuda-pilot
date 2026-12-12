@@ -5,7 +5,7 @@ from __future__ import annotations
 import aiosqlite
 from pathlib import Path
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 # Only _meta is created outside migrations. Everything else is in versioned
 # migration blocks so fresh installs and upgrades follow the identical path
@@ -278,6 +278,33 @@ class Database:
                     await self._db.execute(sql)
                 except Exception:
                     pass
+
+        if from_version < 9:
+            # v9: AI tooling page. One row per model reply imported from the Claude Code
+            # session logs, and the read position per log file.
+            await self._db.executescript("""
+                CREATE TABLE IF NOT EXISTS ai_replies (
+                    message_id            TEXT PRIMARY KEY,
+                    ts                    TEXT NOT NULL,
+                    day                   TEXT NOT NULL,
+                    project               TEXT NOT NULL,
+                    session_id            TEXT NOT NULL,
+                    model                 TEXT NOT NULL,
+                    input_tokens          INTEGER DEFAULT 0,
+                    output_tokens         INTEGER DEFAULT 0,
+                    cache_read_tokens     INTEGER DEFAULT 0,
+                    cache_write_5m_tokens INTEGER DEFAULT 0,
+                    cache_write_1h_tokens INTEGER DEFAULT 0,
+                    sidechain             INTEGER DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_ai_replies_day ON ai_replies(day);
+
+                CREATE TABLE IF NOT EXISTS ai_log_files (
+                    path   TEXT PRIMARY KEY,
+                    offset INTEGER NOT NULL,
+                    size   INTEGER NOT NULL
+                );
+            """)
 
     @property
     def conn(self) -> aiosqlite.Connection:

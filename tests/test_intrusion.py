@@ -405,7 +405,7 @@ def test_migration_creates_tables(tmp_path):
         return tables, version["value"]
     tables, version = run(body())
     assert {"intrusion_baseline", "intrusion_snapshots", "health_snapshots"} <= tables
-    assert version == str(SCHEMA_VERSION) == "8"
+    assert version == str(SCHEMA_VERSION) == "9"
 
 
 def test_first_run_seeds_then_reports_new(tmp_path):

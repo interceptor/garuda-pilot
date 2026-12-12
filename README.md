@@ -17,6 +17,7 @@ Upgrade management dashboard for Arch-based Linux distros. Runs as a local web s
 - **Hardware-Aware** — detects your GPU vendor and kernel at startup, used to flag dangerous combos (e.g. nvidia module loaded + kernel update).
 - **System Health** — runs `garuda-health` on Garuda, or 11 built-in parallel checks on other distros (disk space, failed services, orphan packages, pacnew files, NTP sync, journal errors, swap, core dumps, mirror freshness, pacman lock).
 - **Intrusion Check** — 9 read-only checks for signs that someone else uses the machine (remote and failed logins, sessions, processes, listening ports, timers and autostart, SSH keys, executables in temp folders, accounts). The first run records what exists; later runs report what is new. Runs without root.
+- **AI Tooling** (only shown when Claude Code is installed) — Claude Code usage read from its own session logs: tokens per day by model, an estimate of what the same usage would cost at API prices next to what you pay, usage by folder, and counts of skills, hooks, plugins and MCP servers. Can also display the result file of a health check you run yourself: a text file whose lines start with `RED`, `YELLOW` or `ok`, set under Settings. Nothing is sent anywhere, no model is called, and garuda-pilot never runs a script for it.
 - **Hardening tips** — 14 setup checks in priority order (updates, firewall, SSH server, package sources, disk encryption, firmware, kernel settings and more), each with the reason, the cost and the fix as text. Nothing is changed for you.
 - **Database Backup** — schema-versioned backups with auto-pruning (keeps last 5). Backup card on dashboard, full management on about page.
 - **Dark Theme** — works fully offline (vendored HTMX, no CDN).
@@ -99,6 +100,7 @@ Navigate to `/preview` to run `checkupdates` and see pending updates with risk s
 | `/security` | Security advisories — CVE data from Arch Security Tracker, filterable by severity |
 | `/health` | System health — garuda-health (Garuda) or built-in checks (others), with history |
 | `/intrusion` | Intrusion check and hardening tips — new logins, ports, timers, keys, accounts since the last check; setup tips by priority |
+| `/ai` | AI tooling — Claude Code usage, cost estimate, optional health file, what is installed (hidden without `~/.claude`) |
 | `/snapshots` | Btrfs snapshots — snapper history, create snapshots |
 | `/changelog` | Release history |
 | `/about` | About page — README, database backup management |

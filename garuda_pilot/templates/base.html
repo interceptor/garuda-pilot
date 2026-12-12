@@ -20,6 +20,7 @@
     <a href="/security" class="nav-link {% if active_page == 'security' %}active{% endif %}">Security</a>
     <a href="/intrusion" class="nav-link {% if active_page == 'intrusion' %}active{% endif %}">Intrusion</a>
     <a href="/health" class="nav-link {% if active_page == 'health' %}active{% endif %}">Health</a>
+    {% if ai_available %}<a href="/ai" class="nav-link {% if active_page == 'ai' %}active{% endif %}">AI</a>{% endif %}
     <a href="/snapshots" class="nav-link {% if active_page == 'snapshots' %}active{% endif %}">Snapshots</a>
     <a href="/packages" class="nav-link {% if active_page == 'packages' %}active{% endif %}">Packages</a>
     <a href="/pacnew" class="nav-link {% if active_page == 'pacnew' %}active{% endif %}">Pacnew</a>

@@ -98,6 +98,27 @@
         {% endif %}
     </a>
 
+    {% if ai_card %}
+    <a href="/ai" class="card" style="text-decoration: none; color: inherit;">
+        <h3>AI Tooling</h3>
+        {% if ai_card.health and ai_card.health.found %}
+            {% if ai_card.health.level == 'red' %}
+                <div class="value" style="color: var(--red);">{{ ai_card.health.red | length }}</div>
+                <div class="detail">{{ ai_card.health.red | length }} red{% if ai_card.health.yellow %}, {{ ai_card.health.yellow | length }} yellow{% endif %} in the health check</div>
+            {% elif ai_card.health.level == 'yellow' %}
+                <div class="value" style="color: var(--warning);">{{ ai_card.health.yellow | length or '!' }}</div>
+                <div class="detail">{% if ai_card.health.yellow %}{{ ai_card.health.yellow | length }} yellow in the health check{% else %}health check is older than a day{% endif %}</div>
+            {% else %}
+                <div class="value" style="color: var(--green);">OK</div>
+                <div class="detail">{{ ai_card.health.green | length }} health checks pass</div>
+            {% endif %}
+        {% else %}
+            <div class="value">{{ ai_card.today_tokens }}</div>
+        {% endif %}
+        <div class="detail">{% if ai_card.imported %}Today: {{ ai_card.today_tokens }} tokens in {{ ai_card.today_replies }} replies{% else %}Usage not read yet{% endif %}</div>
+    </a>
+    {% endif %}
+
     <div class="card">
         <h3>Database Backup</h3>
         {% if last_backup %}

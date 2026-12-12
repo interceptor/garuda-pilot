@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
+from ..analysis import ai_usage
 from ..analysis import health as health_mod
 from ..analysis import intrusion as intrusion_mod
 from .about import _list_backups
@@ -66,4 +67,5 @@ async def dashboard(request: Request):
         "vuln_count": vuln_count,
         "total_sec_count": total_sec_count,
         "last_backup": last_backup,
+        "ai_card": await ai_usage.dashboard_card(db, request.app.state.config.claude_dir),
     })

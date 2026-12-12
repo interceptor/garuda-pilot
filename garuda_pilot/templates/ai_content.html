@@ -1,0 +1,179 @@
+{% if imported_at %}
+<p style="color: var(--text-muted); font-size: 0.85em; margin-bottom: 10px;">
+    Session logs last read {{ imported_at | replace("T", " ") }}{% if usage.first_day %} · usage recorded since {{ usage.first_day }} ({{ usage.reply_count }} replies){% endif %}
+</p>
+{% endif %}
+
+{# ---------------------------------------------------------------- health #}
+{% if health %}
+    {% if not health.found %}
+    <div class="health-status health-low">
+        <div class="health-icon">?</div>
+        <div>
+            <h3>Health file: {{ health.error }}</h3>
+            <p><code>{{ health.path }}</code></p>
+        </div>
+    </div>
+    {% else %}
+    <div class="health-status {{ 'health-critical' if health.level == 'red' else ('health-low' if health.level == 'yellow' else 'health-ok') }}">
+        <div class="health-icon">{{ 'RED' if health.level == 'red' else ('LOOK' if health.level == 'yellow' else 'OK') }}</div>
+        <div>
+            <h3>Health: {{ health.red | length }} red · {{ health.yellow | length }} yellow · {{ health.green | length }} green</h3>
+            <p>
+                Last check {{ health.checked }}{% if health.stale %} <span class="health-sev health-sev-low">older than a day</span>{% endif %}
+                {% if health.error %} · {{ health.error }}{% endif %}
+            </p>
+        </div>
+    </div>
+    <details style="margin: 8px 0 18px;"{% if health.red or health.yellow %} open{% endif %}>
+        <summary style="cursor: pointer; color: var(--accent); font-size: 0.9em;">
+            All {{ health.lines | length }} checks{% if health.header %} · {{ health.header }}{% endif %}
+        </summary>
+        <table class="about-table" style="margin-top: 10px; font-size: 0.9em;">
+            <tr><th>Status</th><th>Check</th><th>Result</th>{% if health.has_how %}<th>How it is checked</th>{% endif %}</tr>
+            {% for line in health.lines %}
+            <tr>
+                <td style="white-space: nowrap;">
+                    {% if line.level == 'red' %}<span class="health-sev health-sev-critical">RED</span>
+                    {% elif line.level == 'yellow' %}<span class="health-sev health-sev-low">YELLOW</span>
+                    {% else %}<span style="color: var(--green);">ok</span>{% endif %}
+                </td>
+                <td>{{ line.check }}</td>
+                <td>{{ line.result }}</td>
+                {% if health.has_how %}<td style="color: var(--text-muted);">{{ line.how }}</td>{% endif %}
+            </tr>
+            {% endfor %}
+        </table>
+    </details>
+    {% endif %}
+{% else %}
+<div class="info-box">
+    <h3>Health</h3>
+    <p>No health file is set. garuda-pilot does not check AI tooling itself; it can show the result file of a check
+       you run, see <a href="/settings#ai-tooling">Settings</a>.</p>
+</div>
+{% endif %}
+
+{# ---------------------------------------------------------------- usage #}
+{% if not usage.has_data %}
+<div class="info-box">
+    <h3>No usage yet</h3>
+    <p>No model replies were found in the Claude Code session logs. Press "Refresh" after using Claude Code.</p>
+</div>
+{% else %}
+
+<div class="cards">
+    {% for p in usage.periods %}
+    <div class="card">
+        <h3>{{ p.label }}</h3>
+        <div class="value">{{ p.tokens }}</div>
+        <div class="detail">tokens in {{ p.replies }} replies</div>
+        <div class="detail">about USD {{ p.value }} at API prices</div>
+    </div>
+    {% endfor %}
+    <div class="card">
+        <h3>Sessions</h3>
+        <div class="value">{{ usage.sessions_30d }}</div>
+        <div class="detail">with activity in the last 30 days</div>
+    </div>
+</div>
+
+<div class="about-section">
+    <h2>Tokens per day, last 30 days</h2>
+    <p style="color: var(--text-muted); font-size: 0.85em; margin-bottom: 8px;">
+        All tokens the model processed: new input, output, and cached context that was read or written.
+        Cached context is most of it and is cheap. Tallest day: {{ usage.chart.top_text }}.
+    </p>
+    <svg viewBox="0 0 {{ usage.chart.width }} {{ usage.chart.height }}" width="100%" role="img"
+         aria-label="Tokens per day by model" style="max-width: {{ usage.chart.width }}px; display: block;">
+        <line x1="0" x2="{{ usage.chart.width }}" y1="{{ usage.chart.base_y }}" y2="{{ usage.chart.base_y }}" stroke="#555" stroke-width="1"/>
+        {% for b in usage.chart.bars %}
+        <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" fill="{{ b.color }}"><title>{{ b.title }}</title></rect>
+        {% endfor %}
+        {% for l in usage.chart.labels %}
+        <text x="{{ l.x }}" y="{{ l.y }}" fill="#aaa" font-size="10" text-anchor="middle">{{ l.text }}</text>
+        {% endfor %}
+    </svg>
+    <p style="font-size: 0.85em; margin-top: 8px;">
+        {% for l in usage.legend %}
+        <span style="margin-right: 16px; white-space: nowrap;">
+            <span style="display: inline-block; width: 10px; height: 10px; background: {{ l.color }}; margin-right: 5px;"></span>{{ l.model }}
+            <span style="color: var(--text-muted);">{{ l.tokens }}</span>
+        </span>
+        {% endfor %}
+    </p>
+</div>
+
+{# ---------------------------------------------------------------- cost #}
+<div class="about-section">
+    <h2>Cost per month</h2>
+    <p style="color: var(--text-muted); font-size: 0.85em; margin-bottom: 8px;">
+        "API value" is an estimate: what the same tokens would cost at pay-per-use API prices.
+        {% if usage.paid_known %}The white line is what was paid, as typed in under Settings ({{ usage.currency }}).
+        {% else %}Type your plan price in under <a href="/settings#ai-tooling">Settings</a> to compare it with what you pay.{% endif %}
+    </p>
+    {% if usage.month_chart %}
+    <svg viewBox="0 0 {{ usage.month_chart.width }} {{ usage.month_chart.height }}" role="img"
+         aria-label="API value and paid amount per month"
+         style="width: 100%; max-width: {{ usage.month_chart.width }}px; display: block;">
+        <line x1="0" x2="{{ usage.month_chart.width }}" y1="{{ usage.month_chart.base_y }}" y2="{{ usage.month_chart.base_y }}" stroke="#555" stroke-width="1"/>
+        {% for b in usage.month_chart.bars %}
+        <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" fill="{{ b.color }}"><title>{{ b.title }}</title></rect>
+        {% endfor %}
+        {% for l in usage.month_chart.lines %}
+        <line x1="{{ l.x1 }}" x2="{{ l.x2 }}" y1="{{ l.y }}" y2="{{ l.y }}" stroke="#f0f0f0" stroke-width="2"><title>{{ l.title }}</title></line>
+        {% endfor %}
+        {% for l in usage.month_chart.labels %}
+        <text x="{{ l.x }}" y="{{ l.y }}" fill="#aaa" font-size="10" text-anchor="middle">{{ l.text }}</text>
+        {% endfor %}
+    </svg>
+    {% endif %}
+    <table class="about-table" style="margin-top: 10px;">
+        <tr><th>Month</th><th>API value (estimate, USD)</th><th>Paid ({{ usage.currency }})</th></tr>
+        {% for m in usage.months | reverse %}
+        <tr>
+            <td>{{ m.month }}</td>
+            <td>{{ m.value_text }}</td>
+            <td>{% if m.paid_text %}{{ m.paid_text }}{% else %}<span style="color: var(--text-muted);">not set</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% if usage.unpriced %}
+    <p style="color: var(--warning); font-size: 0.85em; margin-top: 8px;">
+        No price known for: {{ usage.unpriced | join(", ") }}. These count as 0; add a line under Settings.
+    </p>
+    {% endif %}
+</div>
+
+{# ---------------------------------------------------------------- projects #}
+<div class="about-section">
+    <h2>By folder, last 30 days</h2>
+    <table class="about-table">
+        <tr><th>Folder Claude Code ran in</th><th>Tokens</th><th>API value (USD)</th><th>Share</th></tr>
+        {% for p in usage.projects %}
+        <tr>
+            <td><code>{{ p.name }}</code></td>
+            <td>{{ p.tokens }}</td>
+            <td>{{ p.value }}</td>
+            <td>
+                <span style="display: inline-block; height: 8px; width: {{ p.share }}px; background: var(--accent); margin-right: 6px;"></span>{{ p.share }} %
+            </td>
+        </tr>
+        {% endfor %}
+    </table>
+</div>
+{% endif %}
+
+{# ---------------------------------------------------------------- inventory #}
+<div class="about-section">
+    <h2>Installed</h2>
+    <table class="about-table">
+        {% for item in inventory %}
+        <tr>
+            <td>{{ item.label }}</td>
+            <td><strong>{{ item.value }}</strong></td>
+            <td style="color: var(--text-muted); font-size: 0.88em;">{{ item.detail }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+</div>

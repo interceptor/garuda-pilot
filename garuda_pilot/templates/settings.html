@@ -128,6 +128,54 @@
 
 </form>
 
+{% if ai %}
+<form id="ai-tooling" hx-post="/htmx/ai-settings-save" hx-target="#ai-save-status" hx-swap="innerHTML" style="margin-top: 28px;">
+<div class="about-section">
+    <h2>AI Tooling page</h2>
+    <p style="color: var(--text-muted); font-size: 0.9em; margin-bottom: 14px;">
+        Settings for the <a href="/ai">AI Tooling</a> page. Stored in garuda-pilot's own database.
+    </p>
+
+    <label style="display: block; font-size: 0.85em; color: var(--text-muted); margin-bottom: 4px;">Health result file (optional)</label>
+    <input type="text" name="health_file" value="{{ ai.settings.health_file }}"
+           placeholder="~/.claude/state/setup-health.txt"
+           style="width: 100%; padding: 6px 10px; background: var(--surface); border: 1px solid var(--border); color: var(--text-primary); border-radius: 4px; font-family: monospace; box-sizing: border-box;">
+    <p style="color: var(--text-muted); font-size: 0.85em; margin: 6px 0 16px;">
+        A text file written by a check of your own. Each line starts with <code>RED</code>, <code>YELLOW</code> or
+        <code>ok</code>, then a space and the text. A first line of another kind is shown as the title.
+        garuda-pilot only reads the file; it never runs anything.
+    </p>
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 12px;">
+        <div>
+            <label style="display: block; font-size: 0.85em; color: var(--text-muted); margin-bottom: 4px;">Plan price per month</label>
+            <input type="text" name="plan_price" value="{{ '%g' | format(ai.settings.plan_price) if ai.settings.plan_price else '' }}"
+                   placeholder="e.g. 108.10" style="width: 100%; padding: 6px 10px; background: var(--surface); border: 1px solid var(--border); color: var(--text-primary); border-radius: 4px; font-family: monospace; box-sizing: border-box;">
+        </div>
+        <div>
+            <label style="display: block; font-size: 0.85em; color: var(--text-muted); margin-bottom: 4px;">Currency of the amounts you paid</label>
+            <input type="text" name="currency" value="{{ ai.settings.currency }}" style="width: 100%; padding: 6px 10px; background: var(--surface); border: 1px solid var(--border); color: var(--text-primary); border-radius: 4px; font-family: monospace; box-sizing: border-box;">
+        </div>
+    </div>
+
+    <label style="display: block; font-size: 0.85em; color: var(--text-muted); margin-bottom: 4px;">Extra payments, one per line: <code>YYYY-MM amount</code></label>
+    <textarea name="extra_paid" rows="3" placeholder="2026-11 48.65" style="width: 100%; padding: 6px 10px; background: var(--surface); border: 1px solid var(--border); color: var(--text-primary); border-radius: 4px; font-family: monospace; box-sizing: border-box;">{{ ai.extra_text }}</textarea>
+
+    <label style="display: block; font-size: 0.85em; color: var(--text-muted); margin-bottom: 4px; margin-top: 14px;">API prices in USD per million tokens, one model per line: <code>model input output cache-read</code></label>
+    <textarea name="prices" rows="8" style="width: 100%; padding: 6px 10px; background: var(--surface); border: 1px solid var(--border); color: var(--text-primary); border-radius: 4px; font-family: monospace; box-sizing: border-box;">{{ ai.prices_text }}</textarea>
+    <p style="color: var(--text-muted); font-size: 0.85em; margin-top: 6px;">
+        Used only for the "API value" estimate. A model id matches the longest line it starts with. Writing to the
+        cache is counted at 1.25 times the input price (kept 5 minutes) or 2 times (kept 1 hour). Lines you do not
+        change follow the built-in table.
+    </p>
+</div>
+<div style="margin-top: 6px; display: flex; align-items: center; gap: 14px;">
+    <button type="submit" class="btn btn-accent">Save AI Tooling settings</button>
+    <div id="ai-save-status" style="font-size: 0.88em;"></div>
+</div>
+</form>
+{% endif %}
+
 <script>
 function copySettingsText(text, el) {
     navigator.clipboard.writeText(text).then(() => {
