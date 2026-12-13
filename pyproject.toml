@@ -49,7 +49,7 @@ uvicorn = {extras = ["standard"], version = "^0.34"}
 jinja2 = "^3.1"
 aiosqlite = "^0.20"
 httpx = "^0.28"
-python-multipart = "^0.0.9"
+python-multipart = "^0.0.31"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0"
