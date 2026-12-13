@@ -1,6 +1,6 @@
 [project]
 name = "garuda-pilot"
-version = "0.5.19"
+version = "0.6.0"
 description = "Upgrade management dashboard for Garuda Linux and Arch-based distros"
 authors = [
     {name = "Mike"}
@@ -21,12 +21,12 @@ classifiers = [
     "Topic :: System :: Systems Administration",
 ]
 dependencies = [
-    "fastapi>=0.115,<0.116",
-    "uvicorn[standard]>=0.34,<0.35",
+    "fastapi>=0.135,<1",
+    "uvicorn[standard]>=0.34,<1",
     "jinja2>=3.1,<4",
     "aiosqlite>=0.20,<0.21",
-    "httpx>=0.28,<0.29",
-    "python-multipart>=0.0.9,<0.1",
+    "httpx>=0.28,<1",
+    "python-multipart>=0.0.31,<0.1",
 ]
 
 [project.urls]
@@ -44,16 +44,16 @@ garuda-pilot = "garuda_pilot.__main__:main"
 
 [tool.poetry.dependencies]
 python = ">=3.11"
-fastapi = "^0.115"
-uvicorn = {extras = ["standard"], version = "^0.34"}
+fastapi = ">=0.135,<1"
+uvicorn = {extras = ["standard"], version = ">=0.34,<1"}
 jinja2 = "^3.1"
 aiosqlite = "^0.20"
-httpx = "^0.28"
-python-multipart = "^0.0.9"
+httpx = ">=0.28,<1"
+python-multipart = ">=0.0.31,<0.1"
 
 [tool.poetry.group.dev.dependencies]
-pytest = "^8.0"
-pytest-asyncio = "^0.24"
+pytest = ">=9.0.3,<10"
+pytest-asyncio = ">=0.24,<2"
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]

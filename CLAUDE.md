@@ -64,11 +64,13 @@ poetry run pytest tests/test_foo.py::test_bar   # single test
 **System deps:** `pacman`, `checkupdates` (pacman-contrib), `lspci`, `garuda-health`, `flatpak`, `pipx`
 
 ### Release Process
-1. Bump version in `pyproject.toml`
-2. `git add ... && git commit -m "... (vX.Y.Z)"`
-3. `git push origin master && git tag vX.Y.Z && git push origin vX.Y.Z`
-4. `gh release create vX.Y.Z --title "vX.Y.Z" --notes "..."`  ← triggers PyPI publish
-5. `pipx upgrade garuda-pilot` to install
+`master` is protected: no direct pushes, changes arrive through a pull request whose CI (`Test (Python 3.11)`, `Test (Python 3.13)`) is green.
+1. On a branch: bump version in `pyproject.toml`, commit, push, open a pull request
+2. When CI is green: `gh pr merge <n> --squash --delete-branch`
+3. `gh release create vX.Y.Z --target master --title "vX.Y.Z" --notes "..."`  ← creates the tag and triggers the PyPI publish
+4. `pipx upgrade garuda-pilot` to install; then update `aur/PKGBUILD` (pkgver + sha256 of the PyPI sdist)
+
+Dependencies: Dependabot opens grouped pull requests (`.github/dependabot.yml`). The published ranges in `pyproject.toml` must allow the fixed versions, the lock file alone does not protect pip/pipx users.
 
 ### Structure
 ```

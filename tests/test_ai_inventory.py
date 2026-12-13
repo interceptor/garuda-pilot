@@ -201,3 +201,13 @@ def test_apply_update_runs_only_for_installed_rows(tmp_path):
     assert asyncio.run(inv.apply_update(claude, "power@official", "project", str(project), run)) == (True, "Plugin updated")
     assert calls == [("plugin", "marketplace", "update", "official"),
                      ("plugin", "update", "power@official", "--scope", "project")]
+
+
+def test_no_route_uses_the_removed_template_call_style():
+    """Starlette 1.x dropped TemplateResponse(name, context); the request comes first."""
+    import re
+    from pathlib import Path
+    routes = Path(inv.__file__).resolve().parent.parent / "routes"
+    old = [f"{p.name}:{n}" for p in routes.glob("*.py")
+           for n, line in enumerate(p.read_text().splitlines(), 1) if re.search(r"TemplateResponse\(\s*[\"']", line)]
+    assert old == []

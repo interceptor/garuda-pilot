@@ -127,7 +127,7 @@ async def packages_page(request: Request):
 
     shown_total = sum(len(groups[s]) for s in ("pacman", "aur", "flatpak", "pipx"))
 
-    return templates.TemplateResponse("packages.html", {
+    return templates.TemplateResponse(request, "packages.html", {
         "request": request,
         "active_page": "packages",
         "groups": groups,
