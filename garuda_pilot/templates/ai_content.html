@@ -199,17 +199,32 @@
                 {{ details.updates }} update{{ '' if details.updates == 1 else 's' }} available
             {% else %}Not checked yet. The check asks GitHub for the marketplace lists; nothing is installed.{% endif %}
         </span>
+        {% if details.places %}
+        <label style="margin-left: 14px; font-size: 0.85em; color: var(--text-muted);">Show
+            <select onchange="for (const r of document.querySelectorAll('#ai-plugins tr[data-place]')) r.style.display = (!this.value || r.dataset.place === this.value) ? '' : 'none';">
+                <option value="">all</option>
+                <option value="everywhere">active everywhere</option>
+                {% for place in details.places %}<option value="{{ place }}">{{ place }}</option>{% endfor %}
+            </select>
+        </label>
+        {% endif %}
     </div>
+    {% if notice %}<p style="margin: 0 0 12px;"><strong>{{ notice }}</strong></p>{% endif %}
     {% if details.plugins %}
-    <table class="about-table" style="font-size: 0.9em;">
+    <table id="ai-plugins" class="about-table" style="font-size: 0.9em;">
         <tr><th>Plugin</th><th>Version</th><th>Update</th><th>Active for</th><th>Switched</th><th>Skills</th><th>Installed</th><th>Source</th></tr>
         {% for p in details.plugins %}
-        <tr>
+        <tr data-place="{{ p.project or 'everywhere' }}">
             <td><strong>{{ p.name }}</strong>
                 <div style="color: var(--text-muted); font-size: 0.9em;">{{ p.description }}</div>
                 <div style="color: var(--text-muted); font-size: 0.85em;">from marketplace {{ p.marketplace }}</div></td>
             <td style="white-space: nowrap;">{{ p.version or '?' }}</td>
             <td>{% if p.status.state == 'update' %}<span class="health-sev health-sev-low">{{ p.status.text }}</span>
+                    <button class="btn" style="margin-top: 6px; font-size: 0.85em;" hx-post="/htmx/ai-plugin-update"
+                            hx-vals='{{ {"key": p.key, "scope": p.scope, "project": p.project} | tojson }}'
+                            hx-target="#ai-content" hx-swap="innerHTML"
+                            hx-confirm="Update {{ p.name }}{% if p.project %} for {{ p.project }}{% endif %}? This runs Claude Code's plugin updater."
+                            hx-disabled-elt="this">Update</button>
                 {% elif p.status.state == 'ok' %}<span style="color: var(--green);">{{ p.status.text }}</span>
                 {% else %}<span style="color: var(--text-muted);">{{ p.status.text }}</span>{% endif %}</td>
             <td>{{ scope_cell(p) }}</td>
@@ -249,14 +264,22 @@
         <summary style="cursor: pointer; color: var(--accent); font-size: 0.9em;">
             {{ details.skills | length }} skills in the user's skills folder (active everywhere)</summary>
         <table class="about-table" style="margin-top: 10px; font-size: 0.9em;">
-            <tr><th>Skill</th><th>Version</th><th>Last changed</th><th>Source</th></tr>
+            <tr><th>Skill</th><th>Origin</th><th>Version</th><th>Your copy</th><th>At the source</th><th>Source</th></tr>
             {% for s in details.skills %}
             <tr><td><strong>{{ s.name }}</strong>
                     <div style="color: var(--text-muted); font-size: 0.9em;">{{ s.description }}</div></td>
-                <td>{{ s.version }}</td><td style="white-space: nowrap;">{{ s.changed }}</td><td>{{ link_cell(s.link) }}</td></tr>
+                <td style="white-space: nowrap;">{% if s.origin == 'own' %}<span class="health-sev" style="background: #1f3a4a; color: var(--accent);">CUSTOM</span>
+                    {% if s.note %}<div style="color: var(--text-muted); font-size: 0.85em; white-space: normal;">{{ s.note }}</div>{% endif %}
+                    {% elif s.origin == 'copied' %}downloaded
+                    {% else %}<span style="color: var(--text-muted);">not stated</span>{% endif %}</td>
+                <td>{{ s.version }}</td><td style="white-space: nowrap;">{{ s.changed }}</td>
+                <td>{% if s.status.state == 'update' %}<span class="health-sev health-sev-low">{{ s.status.text }}</span>
+                    {% elif s.status.state == 'ok' %}<span style="color: var(--green);">{{ s.status.text }}</span>
+                    {% else %}<span style="color: var(--text-muted);">{{ s.status.text }}</span>{% endif %}</td>
+                <td>{{ link_cell(s.link) }}</td></tr>
             {% endfor %}
         </table>
-        <p style="color: var(--text-muted); font-size: 0.85em;">These are plain copies without a marketplace, so there is no update check for them. Version and source appear only where the skill states them.</p>
+        <p style="color: var(--text-muted); font-size: 0.85em;">These are plain copies without a marketplace. "Check for updates" compares the date of your copy with the last change of the skill at its source, for skills that name one: a GitHub address in a SOURCE.txt file next to SKILL.md (best: the address of the SKILL.md file itself), or in the skill's header. A SOURCE.txt that starts with "own:" marks a skill you wrote yourself. Nothing is overwritten.</p>
     </details>
     <details style="margin-top: 10px;">
         <summary style="cursor: pointer; color: var(--accent); font-size: 0.9em;">

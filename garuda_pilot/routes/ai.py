@@ -19,12 +19,13 @@ def _claude_dir(request: Request):
     return claude_dir
 
 
-async def _context(request: Request) -> dict:
+async def _context(request: Request, notice: str = "") -> dict:
     db = request.app.state.db
     claude_dir = _claude_dir(request)
     settings = await ai_usage.load_settings(db)
     return {
         "request": request,
+        "notice": notice,
         "active_page": "ai",
         "usage": await ai_usage.usage_summary(db, settings),
         "health": await asyncio.to_thread(ai_usage.read_health_file, settings.health_file),
@@ -52,6 +53,18 @@ async def ai_updates_check(request: Request):
     """HTMX: ask GitHub what the marketplaces offer for the installed plugins. Only on request."""
     await ai_inventory.run_update_check(request.app.state.db, _claude_dir(request))
     return request.app.state.templates.TemplateResponse(request, "ai_content.html", await _context(request))
+
+
+@router.post("/htmx/ai-plugin-update")
+async def ai_plugin_update(request: Request, key: str = Form(), scope: str = Form(), project: str = Form(default="")):
+    """HTMX: update one installed plugin with Claude Code's own updater, then check again."""
+    claude_dir = _claude_dir(request)
+    ok, text = await ai_inventory.apply_update(claude_dir, key, scope, project)
+    if ok:
+        await ai_inventory.run_update_check(request.app.state.db, claude_dir)
+    notice = text or ("Updated." if ok else "The update failed.")
+    return request.app.state.templates.TemplateResponse(
+        request, "ai_content.html", await _context(request, notice))
 
 
 @router.post("/htmx/ai-settings-save")

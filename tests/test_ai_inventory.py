@@ -38,6 +38,11 @@ def make_home(tmp_path):
            "---\nname: tidy\nversion: 0.2\ndescription: >\n  Cleans\n  things up.\n---\nbody")
     _write(claude / "skills" / "tidy" / "SOURCE.txt", "upstream: https://github.com/x/tidy (copied), MIT")
     _write(claude / "skills" / "bare" / "SKILL.md", "no header")
+    _write(claude / "skills" / "mine" / "SKILL.md", "---\nname: mine\nhomepage: https://github.com/not/used\n---\n")
+    _write(claude / "skills" / "mine" / "SOURCE.txt", "own: written here 2026, see https://github.com/x/notes\n")
+    _write(claude / "skills" / "exact" / "SKILL.md", "---\nname: other-name\n---\n")
+    _write(claude / "skills" / "exact" / "SOURCE.txt",
+           "upstream: https://github.com/big/mono/blob/main/crates/x/skill/SKILL.md, copied by hand")
     _write(claude / "plugins" / "synced" / "a" / "b" / ".claude-plugin" / "plugin.json",
            {"name": "office", "version": "3", "homepage": "https://example.org/office"})
     _write(tmp_path / ".claude.json", {
@@ -73,6 +78,9 @@ def test_skills_servers_hooks_synced(tmp_path):
     tidy = next(s for s in data["skills"] if s["name"] == "tidy")
     assert (tidy["version"], tidy["description"], tidy["link"]) == ("0.2", "Cleans things up.", "https://github.com/x/tidy")
     assert next(s for s in data["skills"] if s["name"] == "bare")["version"] == ""
+    origins = {s["name"]: (s["origin"], s["link"], s["note"]) for s in data["skills"]}
+    assert origins["tidy"] == ("copied", "https://github.com/x/tidy", "") and origins["bare"] == ("", "", "")
+    assert origins["mine"] == ("own", "", "written here 2026, see https://github.com/x/notes")
     assert [(s["name"], s["scope"], s["runs"]) for s in data["servers"]] == [
         ("mem", "user", "mem-mcp"), ("web", "user", "api.example.org"), ("gh", "project", "npx")]
     assert "secret" not in json.dumps(data)
@@ -146,3 +154,50 @@ def test_page_shows_update_text(tmp_path):
         page = client.get("/ai").text
     assert "update available: 7.0.3" in page and "1 update available" in page
     assert "https://github.com/up/power" in page and "this project" in page
+    assert "/htmx/ai-plugin-update" in page and 'data-place="' in page
+
+
+def test_skill_check_compares_dates(tmp_path):
+    claude, _ = make_home(tmp_path)
+    web = {
+        "https://api.github.com/repos/x/tidy/git/trees/HEAD?recursive=1": {"tree": [
+            {"path": "README.md"}, {"path": "other/SKILL.md"}, {"path": "skills/tidy/SKILL.md"}]},
+        "https://api.github.com/repos/x/tidy/commits?path=skills/tidy/SKILL.md&per_page=1": [
+            {"commit": {"committer": {"date": "2099-01-02T03:04:05Z"}}}],
+        "https://api.github.com/repos/big/mono/commits?path=crates/x/skill/SKILL.md&per_page=1": [
+            {"commit": {"committer": {"date": "2026-03-04T00:00:00Z"}}}],
+    }
+
+    async def fetch(url):
+        return web.get(url)
+
+    latest = asyncio.run(inv.check_skills(claude, fetch))
+    # 'bare' names no source, 'mine' is an own skill, 'exact' gives the file's address
+    assert latest == {"tidy": {"date": "2099-01-02", "path": "skills/tidy/SKILL.md"},
+                      "exact": {"date": "2026-03-04", "path": "crates/x/skill/SKILL.md"}}
+    row = {"changed": "2026-12-12"}
+    assert inv.skill_status(row, latest["tidy"])["state"] == "update"
+    assert inv.skill_status(row, {"date": "2026-01-01", "path": "x"})["state"] == "ok"
+    assert inv.skill_status(row, None)["state"] == ""
+
+    async def nothing(url):
+        return None
+
+    assert asyncio.run(inv.check_skills(claude, nothing)) == {
+        "tidy": {"error": "source not reachable"}, "exact": {"error": "source not reachable"}}
+
+
+def test_apply_update_runs_only_for_installed_rows(tmp_path):
+    claude, project = make_home(tmp_path)
+    calls = []
+
+    async def run(*args):
+        calls.append(args)
+        return 0, "Plugin updated"
+
+    assert asyncio.run(inv.apply_update(claude, "evil@official; rm -rf", "user", "", run))[0] is False
+    assert asyncio.run(inv.apply_update(claude, "power@official", "user", "", run))[0] is False   # wrong scope
+    assert calls == []
+    assert asyncio.run(inv.apply_update(claude, "power@official", "project", str(project), run)) == (True, "Plugin updated")
+    assert calls == [("plugin", "marketplace", "update", "official"),
+                     ("plugin", "update", "power@official", "--scope", "project")]

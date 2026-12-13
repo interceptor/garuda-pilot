@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import shutil
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
@@ -139,7 +140,12 @@ def synced_plugins(claude_dir: Path) -> list[dict]:
 
 
 def skills(claude_dir: Path) -> list[dict]:
-    """Skills copied into ~/.claude/skills. Version and link only where the skill states them."""
+    """Skills in ~/.claude/skills. Version and link only where the skill states them.
+
+    A SOURCE.txt next to SKILL.md says where a skill comes from: a GitHub address (best: the
+    address of the SKILL.md file itself) for a copy, or a first line starting with "own:"
+    for a skill written on this machine. origin: "own", "copied" or "" (not stated).
+    """
     rows = []
     base = claude_dir / "skills"
     for file in sorted(base.glob("*/SKILL.md")) if base.is_dir() else []:
@@ -150,14 +156,17 @@ def skills(claude_dir: Path) -> list[dict]:
             changed = datetime.fromtimestamp(file.stat().st_mtime).strftime("%Y-%m-%d")
         except OSError:
             continue
-        found = _URL_RE.search(source)
+        own = source.lstrip().lower().startswith("own:")
+        found = None if own else _URL_RE.search(source)
         link = found.group(0).rstrip(".,") if found else ""
         for field in ("repository", "homepage", "url"):
-            if not link and meta.get(field, "").startswith("http"):
+            if not own and not link and meta.get(field, "").startswith("http"):
                 link = meta[field]
         rows.append({
             "name": file.parent.name, "version": meta.get("version", ""),
             "description": _short(meta.get("description")), "link": link, "changed": changed,
+            "origin": "own" if own else "copied" if link else "",
+            "note": _short(source.strip().splitlines()[0].partition(":")[2], 120) if own else "",
         })
     return rows
 
@@ -295,11 +304,85 @@ def update_status(row: dict, latest: dict | None) -> dict:
     return {"state": "ok" if current else "update", "text": text}
 
 
+_REPO_ANYWHERE_RE = re.compile(r"github\.com/([\w.-]+/[\w.-]+)(?:/blob/[^/]+/(\S+/SKILL\.md|SKILL\.md))?")
+
+
+async def check_skills(claude_dir: Path, fetch=None) -> dict:
+    """For skills that name a GitHub source: when was their SKILL.md last changed there?
+
+    Hand-copied skills have no version to compare and may carry local edits, so the only
+    honest signal is the date of the last upstream commit to the file. {skill: {date, path} | {error}}
+    """
+    wanted = {}
+    for row in skills(claude_dir):
+        m = _REPO_ANYWHERE_RE.search(row["link"])
+        if m:
+            wanted[row["name"]] = (m.group(1).removesuffix(".git"), m.group(2) or "")
+    async with httpx.AsyncClient() as client:
+        fetch = fetch or (lambda url: _fetch_json(client, url))
+
+        async def one(name: str, repo: str, path: str):
+            api = f"https://api.github.com/repos/{repo}"
+            paths = [path] if path else []
+            if not paths:
+                tree = await fetch(f"{api}/git/trees/HEAD?recursive=1")
+                entries = tree.get("tree") if isinstance(tree, dict) else None
+                if not isinstance(entries, list):
+                    return name, {"error": "source not reachable"}
+                paths = sorted((e["path"] for e in entries if isinstance(e, dict) and isinstance(e.get("path"), str)
+                                and (e["path"] == "SKILL.md" or f"/{e['path']}".endswith(f"/{name}/SKILL.md"))), key=len)
+            if not paths:
+                return name, {"error": "skill not found in its source"}
+            commits = await fetch(f"{api}/commits?path={paths[0]}&per_page=1")
+            try:
+                return name, {"date": commits[0]["commit"]["committer"]["date"][:10], "path": paths[0]}
+            except (TypeError, KeyError, IndexError):
+                return name, {"error": "source not reachable" if commits is None else "no history for the file"}
+
+        return dict(await asyncio.gather(*(one(n, *w) for n, w in sorted(wanted.items()))))
+
+
+def skill_status(row: dict, latest: dict | None) -> dict:
+    if not latest:
+        return {"state": "", "text": ""}
+    if latest.get("error"):
+        return {"state": "unknown", "text": latest["error"]}
+    if latest["date"] > row["changed"]:
+        return {"state": "update", "text": f"changed at the source on {latest['date']}, after your copy"}
+    return {"state": "ok", "text": f"no change at the source since your copy (last: {latest['date']})"}
+
+
+async def apply_update(claude_dir: Path, key: str, scope: str, project: str, run=None) -> tuple[bool, str]:
+    """Run Claude Code's own updater for one installed plugin. Only rows that plugins() lists are accepted."""
+    if not any((r["key"], r["scope"], r["project"]) == (key, scope, project) for r in plugins(claude_dir)):
+        return False, "This plugin is not installed there."
+    program = shutil.which("claude")
+    if run is None and not program:
+        return False, "The claude program was not found."
+
+    async def default_run(*args: str) -> tuple[int, str]:
+        proc = await asyncio.create_subprocess_exec(
+            program, *args, cwd=project or str(claude_dir.parent),
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=180)
+        except asyncio.TimeoutError:
+            proc.kill()
+            return 1, "timed out"
+        lines = out.decode(errors="replace").strip().splitlines()
+        return proc.returncode or 0, lines[-1] if lines else ""
+
+    run = run or default_run
+    await run("plugin", "marketplace", "update", key.partition("@")[2])
+    code, last = await run("plugin", "update", key, "--scope", scope)
+    return code == 0, _short(last, 200)
+
+
 async def run_update_check(db, claude_dir: Path) -> None:
-    result = await check_updates(claude_dir)
+    result, skill_result = await asyncio.gather(check_updates(claude_dir), check_skills(claude_dir))
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     await db.execute("INSERT OR REPLACE INTO _meta (key, value) VALUES (?, ?)",
-                     (UPDATES_KEY, json.dumps({"checked_at": stamp, "plugins": result})))
+                     (UPDATES_KEY, json.dumps({"checked_at": stamp, "plugins": result, "skills": skill_result})))
     await db.commit()
 
 
@@ -314,6 +397,10 @@ async def details_with_updates(db, claude_dir: Path) -> dict:
     latest = stored.get("plugins") if isinstance(stored.get("plugins"), dict) else {}
     for plugin in data["plugins"]:
         plugin["status"] = update_status(plugin, latest.get(plugin["key"]))
+    latest_skills = stored.get("skills") if isinstance(stored.get("skills"), dict) else {}
+    for skill in data["skills"]:
+        skill["status"] = skill_status(skill, latest_skills.get(skill["name"]))
+    data["places"] = sorted({p["project"] for p in data["plugins"] if p["project"]})
     data["checked_at"] = stored.get("checked_at", "")
     data["updates"] = sum(1 for p in data["plugins"] if p["status"]["state"] == "update")
     return data
