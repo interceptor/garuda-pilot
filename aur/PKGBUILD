@@ -1,6 +1,6 @@
 # Maintainer: Mike <mike@example.com>
 pkgname=garuda-pilot
-pkgver=0.1.0
+pkgver=0.5.19
 pkgrel=1
 pkgdesc="Upgrade management dashboard for Garuda Linux and Arch-based distros"
 arch=('any')
@@ -9,10 +9,11 @@ license=('MIT')
 depends=(
     'python>=3.11'
     'python-fastapi'
-    'python-uvicorn'
+    'uvicorn'
     'python-jinja'
     'python-aiosqlite'
     'python-httpx'
+    'python-python-multipart'
     'pacman-contrib'
     'pciutils'
 )
@@ -24,9 +25,12 @@ makedepends=(
 optdepends=(
     'garuda-update: recommended upgrade method'
     'garuda-health: system health checks'
+    'flatpak: flatpak history and permission checks'
+    'python-pipx: pipx package history'
+    'fwupd: firmware update check in hardening tips'
 )
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/v${pkgver}.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('d51bacc5db01cd7d6a354d67554d8d6c6c004cdf6afda64eb9de5fdf27e50ee3')
 
 build() {
     cd "${pkgname}-${pkgver}"
