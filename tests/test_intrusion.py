@@ -276,6 +276,21 @@ def test_parse_exec_starts():
     assert commands == {"paccache.service": "/usr/bin/paccache -r", "evil.service": "/usr/bin/curl http://x/y"}
 
 
+def test_snap_mounts_collapse_to_one_item_per_package():
+    assert it.snap_mount_name("var-lib-snapd-snap-core22-3177.mount") == "core22"
+    assert it.snap_mount_name("var-lib-snapd-snap-proton\\x2dmail-43.mount") == "proton-mail"
+    assert it.snap_mount_name("var-lib-snapd-snap-gnome\\x2d42\\x2d2204-263.mount") == "gnome-42-2204"
+    assert it.snap_mount_name("var-lib-snapd-snap-mine-x1.mount") == "mine"          # locally built snap
+    assert it.snap_mount_name("home.mount") is None
+    assert it.snap_mount_name("snap.cups.cupsd.service") is None
+    enabled = ["var-lib-snapd-snap-core22-3177.mount", "var-lib-snapd-snap-core22-3200.mount",
+               "var-lib-snapd-snap-cups-1277.mount", "snap.cups.cupsd.service", "sshd.service"]
+    items = it.unit_items("system", enabled, {"snap.cups.cupsd.service": "/usr/bin/snap run cups.cupsd"})
+    assert [i.key for i in items] == ["system-unit:snap.cups.cupsd.service", "system-unit:sshd.service",
+                                      "system-snap:core22", "system-snap:cups"]
+    assert items[2].label == "snap package core22 (mounted at boot)" and items[2].level == LOOK
+
+
 def test_scheduled_item_levels():
     ok = it.scheduled_item("user-timer:a.timer", "user timer a.timer", "/usr/bin/notify-send hi")
     assert ok.level == LOOK and ok.seed
@@ -405,7 +420,30 @@ def test_migration_creates_tables(tmp_path):
         return tables, version["value"]
     tables, version = run(body())
     assert {"intrusion_baseline", "intrusion_snapshots", "health_snapshots"} <= tables
-    assert version == str(SCHEMA_VERSION) == "9"
+    assert version == str(SCHEMA_VERSION) == "10"
+
+
+def test_migration_v10_merges_snap_mount_rows(tmp_path):
+    async def body():
+        db = await open_db(tmp_path)
+        rows = [("system-unit:var-lib-snapd-snap-core18-2999.mount", "2026-06-01", "2026-12-01", "2026-06-02"),
+                ("system-unit:var-lib-snapd-snap-core18-3267.mount", "2026-12-07", "2026-12-12", None),
+                ("system-unit:var-lib-snapd-snap-proton\\x2dmail-43.mount", "2026-12-06", "2026-12-12", None),
+                ("system-unit:sshd.service", "2026-06-01", "2026-12-12", "2026-06-02")]
+        for key, first, last, ack in rows:
+            await db.execute(
+                "INSERT INTO intrusion_baseline (check_name, item_key, label, first_seen, last_seen, acknowledged_at)"
+                " VALUES ('scheduled', ?, 'x', ?, ?, ?)", (key, first, last, ack))
+        await db._migrate(9)
+        out = {r["item_key"]: (r["first_seen"], r["last_seen"], r["acknowledged_at"]) for r in await db.fetchall(
+            "SELECT item_key, first_seen, last_seen, acknowledged_at FROM intrusion_baseline")}
+        await db.close()
+        return out
+    assert run(body()) == {
+        "system-snap:core18": ("2026-06-01", "2026-12-12", "2026-06-02"),     # known before, stays known
+        "system-snap:proton-mail": ("2026-12-06", "2026-12-12", None),          # new package, still to look at
+        "system-unit:sshd.service": ("2026-06-01", "2026-12-12", "2026-06-02"),
+    }
 
 
 def test_first_run_seeds_then_reports_new(tmp_path):
