@@ -7,7 +7,7 @@ import asyncio
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
-from ..analysis import ai_usage
+from ..analysis import ai_inventory, ai_usage
 
 router = APIRouter()
 
@@ -30,6 +30,7 @@ async def _context(request: Request) -> dict:
         "health": await asyncio.to_thread(ai_usage.read_health_file, settings.health_file),
         "inventory": await asyncio.to_thread(ai_usage.inventory, claude_dir),
         "imported_at": await ai_usage.imported_at(db),
+        "details": await ai_inventory.details_with_updates(db, claude_dir),
     }
 
 
@@ -43,6 +44,13 @@ async def ai_page(request: Request):
 async def ai_refresh(request: Request):
     """HTMX: read the new lines of the session logs and return updated content."""
     await ai_usage.import_logs(request.app.state.db, _claude_dir(request))
+    return request.app.state.templates.TemplateResponse(request, "ai_content.html", await _context(request))
+
+
+@router.post("/htmx/ai-updates-check")
+async def ai_updates_check(request: Request):
+    """HTMX: ask GitHub what the marketplaces offer for the installed plugins. Only on request."""
+    await ai_inventory.run_update_check(request.app.state.db, _claude_dir(request))
     return request.app.state.templates.TemplateResponse(request, "ai_content.html", await _context(request))
 
 

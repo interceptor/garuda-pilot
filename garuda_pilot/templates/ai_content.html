@@ -165,6 +165,14 @@
 {% endif %}
 
 {# ---------------------------------------------------------------- inventory #}
+{% macro scope_cell(row) %}
+    {% if row.scope == 'user' %}everywhere
+    {% else %}{{ 'this project, private' if row.scope == 'local' else 'this project' }}:
+        <span style="color: var(--text-muted);">{{ row.project }}</span>{% endif %}
+{% endmacro %}
+{% macro link_cell(url) %}
+    {% if url %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ url | replace('https://github.com/', '') | replace('https://', '') }}</a>{% endif %}
+{% endmacro %}
 <div class="about-section">
     <h2>Installed</h2>
     <table class="about-table">
@@ -176,4 +184,98 @@
         </tr>
         {% endfor %}
     </table>
+</div>
+
+<div class="about-section">
+    <h2>Plugins</h2>
+    <div style="margin: 8px 0 12px;">
+        <button class="btn" hx-post="/htmx/ai-updates-check" hx-target="#ai-content" hx-swap="innerHTML"
+                hx-indicator="#ai-updates-spinner">
+            Check for updates
+            <span id="ai-updates-spinner" class="htmx-indicator"><span class="spinner"></span></span>
+        </button>
+        <span style="color: var(--text-muted); font-size: 0.85em; margin-left: 8px;">
+            {% if details.checked_at %}Last checked {{ details.checked_at }} ·
+                {{ details.updates }} update{{ '' if details.updates == 1 else 's' }} available
+            {% else %}Not checked yet. The check asks GitHub for the marketplace lists; nothing is installed.{% endif %}
+        </span>
+    </div>
+    {% if details.plugins %}
+    <table class="about-table" style="font-size: 0.9em;">
+        <tr><th>Plugin</th><th>Version</th><th>Update</th><th>Active for</th><th>Switched</th><th>Skills</th><th>Installed</th><th>Source</th></tr>
+        {% for p in details.plugins %}
+        <tr>
+            <td><strong>{{ p.name }}</strong>
+                <div style="color: var(--text-muted); font-size: 0.9em;">{{ p.description }}</div>
+                <div style="color: var(--text-muted); font-size: 0.85em;">from marketplace {{ p.marketplace }}</div></td>
+            <td style="white-space: nowrap;">{{ p.version or '?' }}</td>
+            <td>{% if p.status.state == 'update' %}<span class="health-sev health-sev-low">{{ p.status.text }}</span>
+                {% elif p.status.state == 'ok' %}<span style="color: var(--green);">{{ p.status.text }}</span>
+                {% else %}<span style="color: var(--text-muted);">{{ p.status.text }}</span>{% endif %}</td>
+            <td>{{ scope_cell(p) }}</td>
+            <td>{% if p.enabled is sameas true %}<span style="color: var(--green);">on</span>
+                {% elif p.enabled is sameas false %}off
+                {% else %}<span style="color: var(--text-muted);">not listed</span>{% endif %}</td>
+            <td>{{ p.skills or '' }}</td>
+            <td style="white-space: nowrap;">{{ p.installed }}{% if p.updated and p.updated != p.installed %}
+                <div style="color: var(--text-muted); font-size: 0.85em;">updated {{ p.updated }}</div>{% endif %}</td>
+            <td>{{ link_cell(p.link) }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% else %}
+    <p style="color: var(--text-muted);">No plugins installed.</p>
+    {% endif %}
+
+    {% if details.synced %}
+    <details style="margin-top: 14px;">
+        <summary style="cursor: pointer; color: var(--accent); font-size: 0.9em;">
+            {{ details.synced | length }} plugins that come with the claude.ai account (managed there, not updated here)</summary>
+        <table class="about-table" style="margin-top: 10px; font-size: 0.9em;">
+            <tr><th>Plugin</th><th>Version</th><th>Skills</th><th>Source</th></tr>
+            {% for p in details.synced %}
+            <tr><td><strong>{{ p.name }}</strong>
+                    <div style="color: var(--text-muted); font-size: 0.9em;">{{ p.description }}</div></td>
+                <td>{{ p.version }}</td><td>{{ p.skills or '' }}</td><td>{{ link_cell(p.link) }}</td></tr>
+            {% endfor %}
+        </table>
+    </details>
+    {% endif %}
+</div>
+
+<div class="about-section">
+    <h2>Skills, MCP servers, hooks</h2>
+    <details>
+        <summary style="cursor: pointer; color: var(--accent); font-size: 0.9em;">
+            {{ details.skills | length }} skills in the user's skills folder (active everywhere)</summary>
+        <table class="about-table" style="margin-top: 10px; font-size: 0.9em;">
+            <tr><th>Skill</th><th>Version</th><th>Last changed</th><th>Source</th></tr>
+            {% for s in details.skills %}
+            <tr><td><strong>{{ s.name }}</strong>
+                    <div style="color: var(--text-muted); font-size: 0.9em;">{{ s.description }}</div></td>
+                <td>{{ s.version }}</td><td style="white-space: nowrap;">{{ s.changed }}</td><td>{{ link_cell(s.link) }}</td></tr>
+            {% endfor %}
+        </table>
+        <p style="color: var(--text-muted); font-size: 0.85em;">These are plain copies without a marketplace, so there is no update check for them. Version and source appear only where the skill states them.</p>
+    </details>
+    <details style="margin-top: 10px;">
+        <summary style="cursor: pointer; color: var(--accent); font-size: 0.9em;">
+            {{ details.servers | length }} MCP servers</summary>
+        <table class="about-table" style="margin-top: 10px; font-size: 0.9em;">
+            <tr><th>Server</th><th>Active for</th><th>Kind</th><th>Runs</th></tr>
+            {% for s in details.servers %}
+            <tr><td><strong>{{ s.name }}</strong></td><td>{{ scope_cell(s) }}</td><td>{{ s.kind }}</td><td>{{ s.runs }}</td></tr>
+            {% endfor %}
+        </table>
+    </details>
+    <details style="margin-top: 10px;">
+        <summary style="cursor: pointer; color: var(--accent); font-size: 0.9em;">
+            {{ details.hooks | length }} hooks in the user settings</summary>
+        <table class="about-table" style="margin-top: 10px; font-size: 0.9em;">
+            <tr><th>When</th><th>Matcher</th><th>Command</th></tr>
+            {% for h in details.hooks %}
+            <tr><td>{{ h.event }}</td><td>{{ h.matcher }}</td><td><code>{{ h.command }}</code></td></tr>
+            {% endfor %}
+        </table>
+    </details>
 </div>
