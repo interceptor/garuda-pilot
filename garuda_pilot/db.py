@@ -5,7 +5,7 @@ from __future__ import annotations
 import aiosqlite
 from pathlib import Path
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 10
 
 # Only _meta is created outside migrations. Everything else is in versioned
 # migration blocks so fresh installs and upgrades follow the identical path
@@ -278,6 +278,68 @@ class Database:
                     await self._db.execute(sql)
                 except Exception:
                     pass
+
+        if from_version < 9:
+            # v9: AI tooling page. One row per model reply imported from the Claude Code
+            # session logs, and the read position per log file.
+            await self._db.executescript("""
+                CREATE TABLE IF NOT EXISTS ai_replies (
+                    message_id            TEXT PRIMARY KEY,
+                    ts                    TEXT NOT NULL,
+                    day                   TEXT NOT NULL,
+                    project               TEXT NOT NULL,
+                    session_id            TEXT NOT NULL,
+                    model                 TEXT NOT NULL,
+                    input_tokens          INTEGER DEFAULT 0,
+                    output_tokens         INTEGER DEFAULT 0,
+                    cache_read_tokens     INTEGER DEFAULT 0,
+                    cache_write_5m_tokens INTEGER DEFAULT 0,
+                    cache_write_1h_tokens INTEGER DEFAULT 0,
+                    sidechain             INTEGER DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_ai_replies_day ON ai_replies(day);
+
+                CREATE TABLE IF NOT EXISTS ai_log_files (
+                    path   TEXT PRIMARY KEY,
+                    offset INTEGER NOT NULL,
+                    size   INTEGER NOT NULL
+                );
+            """)
+
+        if from_version < 10:
+            # v10: the intrusion check now keeps one baseline entry per snap package
+            # ("system-snap:core22") instead of one per mount unit and revision. Carry the
+            # known state over so already accepted packages are not reported again.
+            import re
+            pattern = re.compile(r"^(system|user)-unit:var-lib-snapd-snap-(.+)-(?:x?\d+)\.mount$")
+            async with self._db.execute(
+                "SELECT item_key, first_seen, last_seen, acknowledged_at FROM intrusion_baseline"
+                " WHERE check_name = 'scheduled' AND item_key LIKE '%-unit:var-lib-snapd-snap-%'"
+            ) as cursor:
+                rows = await cursor.fetchall()
+            merged: dict[str, list] = {}
+            for row in rows:
+                m = pattern.match(row["item_key"])
+                if not m:
+                    continue
+                name = m.group(2).replace("\\x2d", "-")
+                key = f"{m.group(1)}-snap:{name}"
+                entry = merged.setdefault(key, [name, row["first_seen"], row["last_seen"], None])
+                entry[1] = min(entry[1], row["first_seen"])
+                entry[2] = max(entry[2], row["last_seen"])
+                if row["acknowledged_at"] and (entry[3] is None or row["acknowledged_at"] < entry[3]):
+                    entry[3] = row["acknowledged_at"]
+                await self._db.execute(
+                    "DELETE FROM intrusion_baseline WHERE check_name = 'scheduled' AND item_key = ?",
+                    (row["item_key"],),
+                )
+            for key, (name, first_seen, last_seen, acknowledged) in merged.items():
+                await self._db.execute(
+                    "INSERT OR IGNORE INTO intrusion_baseline"
+                    " (check_name, item_key, label, first_seen, last_seen, acknowledged_at)"
+                    " VALUES ('scheduled', ?, ?, ?, ?, ?)",
+                    (key, f"snap package {name} (mounted at boot)", first_seen, last_seen, acknowledged),
+                )
 
     @property
     def conn(self) -> aiosqlite.Connection:

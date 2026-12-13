@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}AI Tooling - garuda-pilot{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>AI Tooling</h1>
+    <p class="subtitle">
+        Claude Code on this machine: health, usage, cost and what is installed. Read from Claude Code's own files.
+    </p>
+</div>
+
+<div class="toolbar">
+    <button class="btn btn-accent" hx-post="/htmx/ai-refresh"
+            hx-target="#ai-content" hx-swap="innerHTML"
+            hx-indicator="#ai-spinner">
+        Refresh
+        <span id="ai-spinner" class="htmx-indicator"><span class="spinner"></span></span>
+    </button>
+    <span style="color: var(--text-muted); font-size: 0.85em;">
+        Reading only, with two exceptions you start yourself in the Plugins section: "Check for updates" asks GitHub for the plugin and skill sources, and "Update" runs Claude Code's own plugin updater. Paid amounts, prices and the health file are set under
+        <a href="/settings#ai-tooling">Settings</a>.
+    </span>
+</div>
+
+<div id="ai-content">
+{% include "ai_content.html" %}
+</div>
+{% endblock %}

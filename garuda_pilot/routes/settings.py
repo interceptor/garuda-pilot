@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse
 
+from ..analysis import ai_usage
 from ..analysis.pacnew import ollama_available
 from ..config import Config
 
@@ -30,12 +31,21 @@ async def settings_page(request: Request):
     config: Config = request.app.state.config
     ollama_ok = await ollama_available(config.ollama_url)
     models = await _ollama_models(config.ollama_url) if ollama_ok else []
+    ai = None
+    if ai_usage.claude_available(config.claude_dir):
+        ai_settings = await ai_usage.load_settings(request.app.state.db)
+        ai = {
+            "settings": ai_settings,
+            "extra_text": ai_usage.extra_text(ai_settings.extra_paid),
+            "prices_text": ai_usage.prices_text(ai_settings.price_table()),
+        }
     return templates.TemplateResponse(request, "settings.html", {
         "request": request,
         "active_page": "settings",
         "config": config,
         "ollama_ok": ollama_ok,
         "ollama_models": models,
+        "ai": ai,
     })
 
 

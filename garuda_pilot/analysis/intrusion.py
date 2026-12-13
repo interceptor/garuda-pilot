@@ -588,6 +588,35 @@ def scheduled_item(key: str, what: str, command: str) -> Item:
     return Item(key=key, label=label, reason="new scheduled or autostart entry")
 
 
+_SNAP_MOUNT_RE = re.compile(r"^var-lib-snapd-snap-(.+)-(?:x?\d+)\.mount$")
+
+
+def snap_mount_name(unit: str) -> str | None:
+    """Name of the snap package behind a snap mount unit, or None for any other unit.
+
+    snapd creates one mount unit per package revision (var-lib-snapd-snap-core22-3177.mount)
+    and a new one at every automatic refresh. Dashes inside the name arrive as \\x2d.
+    """
+    m = _SNAP_MOUNT_RE.match(unit)
+    return m.group(1).replace("\\x2d", "-") if m else None
+
+
+def unit_items(scope: str, enabled: list[str], commands: dict[str, str]) -> list[Item]:
+    """Enabled units as findings. Snap mount units collapse into one item per snap package,
+    without the revision in the key, so a refresh of the same package is not reported again."""
+    items: dict[str, Item] = {}
+    for unit in sorted(enabled):
+        snap = snap_mount_name(unit)
+        if snap:
+            key = f"{scope}-snap:{snap}"
+            items.setdefault(key, Item(key=key, label=f"snap package {snap} (mounted at boot)",
+                                       reason="new snap package"))
+            continue
+        key = f"{scope}-unit:{unit}"
+        items[key] = scheduled_item(key, f"{scope} unit {unit} (enabled)", commands.get(unit, ""))
+    return list(items.values())
+
+
 async def _systemd_scope(scope: str) -> list[Item] | None:
     flag = ["--user"] if scope == "user" else []
     timers_res = await _run("systemctl", *flag, "list-timers", "--all", "--no-legend", "--no-pager")
@@ -606,8 +635,7 @@ async def _systemd_scope(scope: str) -> list[Item] | None:
     items = []
     for timer, unit in sorted(timers.items()):
         items.append(scheduled_item(f"{scope}-timer:{timer}", f"{scope} timer {timer}", commands.get(unit, "")))
-    for unit in sorted(enabled):
-        items.append(scheduled_item(f"{scope}-unit:{unit}", f"{scope} unit {unit} (enabled)", commands.get(unit, "")))
+    items.extend(unit_items(scope, enabled, commands))
     return items
 
 

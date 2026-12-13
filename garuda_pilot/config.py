@@ -15,6 +15,8 @@ class Config:
     pacnew_backup_dir: Path = field(default_factory=lambda: Path.home() / ".local/share/garuda-pilot/pacnew-backups")
     journal_report_dir: Path = field(default_factory=lambda: Path.home() / ".local/share/garuda-pilot/journal-reports")
     pacman_log: Path = field(default_factory=lambda: Path("/var/log/pacman.log"))
+    # Claude Code's folder; the AI Tooling page is shown only when it exists
+    claude_dir: Path = field(default_factory=lambda: Path.home() / ".claude")
     check_interval_minutes: int = 30
     news_interval_minutes: int = 120
     log_watch_interval_seconds: int = 10
@@ -38,7 +40,7 @@ class Config:
                         "ollama_url", "ollama_model"):
                 if key in data:
                     kwargs[key] = data[key]
-            for key in ("db_path", "pacman_log"):
+            for key in ("db_path", "pacman_log", "claude_dir"):
                 if key in data:
                     kwargs[key] = Path(data[key]).expanduser()
             return cls(**kwargs)

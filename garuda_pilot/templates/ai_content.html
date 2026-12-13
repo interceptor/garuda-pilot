@@ -1,0 +1,304 @@
+{% if imported_at %}
+<p style="color: var(--text-muted); font-size: 0.85em; margin-bottom: 10px;">
+    Session logs last read {{ imported_at | replace("T", " ") }}{% if usage.first_day %} · usage recorded since {{ usage.first_day }} ({{ usage.reply_count }} replies){% endif %}
+</p>
+{% endif %}
+
+{# ---------------------------------------------------------------- health #}
+{% if health %}
+    {% if not health.found %}
+    <div class="health-status health-low">
+        <div class="health-icon">?</div>
+        <div>
+            <h3>Health file: {{ health.error }}</h3>
+            <p><code>{{ health.path }}</code></p>
+        </div>
+    </div>
+    {% else %}
+    <div class="health-status {{ 'health-critical' if health.level == 'red' else ('health-low' if health.level == 'yellow' else 'health-ok') }}">
+        <div class="health-icon">{{ 'RED' if health.level == 'red' else ('LOOK' if health.level == 'yellow' else 'OK') }}</div>
+        <div>
+            <h3>Health: {{ health.red | length }} red · {{ health.yellow | length }} yellow · {{ health.green | length }} green</h3>
+            <p>
+                Last check {{ health.checked }}{% if health.stale %} <span class="health-sev health-sev-low">older than a day</span>{% endif %}
+                {% if health.error %} · {{ health.error }}{% endif %}
+            </p>
+        </div>
+    </div>
+    <details style="margin: 8px 0 18px;"{% if health.red or health.yellow %} open{% endif %}>
+        <summary style="cursor: pointer; color: var(--accent); font-size: 0.9em;">
+            All {{ health.lines | length }} checks{% if health.header %} · {{ health.header }}{% endif %}
+        </summary>
+        <table class="about-table" style="margin-top: 10px; font-size: 0.9em;">
+            <tr><th>Status</th><th>Check</th><th>Result</th>{% if health.has_how %}<th>How it is checked</th>{% endif %}</tr>
+            {% for line in health.lines %}
+            <tr>
+                <td style="white-space: nowrap;">
+                    {% if line.level == 'red' %}<span class="health-sev health-sev-critical">RED</span>
+                    {% elif line.level == 'yellow' %}<span class="health-sev health-sev-low">YELLOW</span>
+                    {% else %}<span style="color: var(--green);">ok</span>{% endif %}
+                </td>
+                <td>{{ line.check }}</td>
+                <td>{{ line.result }}</td>
+                {% if health.has_how %}<td style="color: var(--text-muted);">{{ line.how }}</td>{% endif %}
+            </tr>
+            {% endfor %}
+        </table>
+    </details>
+    {% endif %}
+{% else %}
+<div class="info-box">
+    <h3>Health</h3>
+    <p>No health file is set. garuda-pilot does not check AI tooling itself; it can show the result file of a check
+       you run, see <a href="/settings#ai-tooling">Settings</a>.</p>
+</div>
+{% endif %}
+
+{# ---------------------------------------------------------------- usage #}
+{% if not usage.has_data %}
+<div class="info-box">
+    <h3>No usage yet</h3>
+    <p>No model replies were found in the Claude Code session logs. Press "Refresh" after using Claude Code.</p>
+</div>
+{% else %}
+
+<div class="cards">
+    {% for p in usage.periods %}
+    <div class="card">
+        <h3>{{ p.label }}</h3>
+        <div class="value">{{ p.tokens }}</div>
+        <div class="detail">tokens in {{ p.replies }} replies</div>
+        <div class="detail">about USD {{ p.value }} at API prices</div>
+    </div>
+    {% endfor %}
+    <div class="card">
+        <h3>Sessions</h3>
+        <div class="value">{{ usage.sessions_30d }}</div>
+        <div class="detail">with activity in the last 30 days</div>
+    </div>
+</div>
+
+<div class="about-section">
+    <h2>Tokens per day, last 30 days</h2>
+    <p style="color: var(--text-muted); font-size: 0.85em; margin-bottom: 8px;">
+        All tokens the model processed: new input, output, and cached context that was read or written.
+        Cached context is most of it and is cheap. Tallest day: {{ usage.chart.top_text }}.
+    </p>
+    <svg viewBox="0 0 {{ usage.chart.width }} {{ usage.chart.height }}" width="100%" role="img"
+         aria-label="Tokens per day by model" style="max-width: {{ usage.chart.width }}px; display: block;">
+        <line x1="0" x2="{{ usage.chart.width }}" y1="{{ usage.chart.base_y }}" y2="{{ usage.chart.base_y }}" stroke="#555" stroke-width="1"/>
+        {% for b in usage.chart.bars %}
+        <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" fill="{{ b.color }}"><title>{{ b.title }}</title></rect>
+        {% endfor %}
+        {% for l in usage.chart.labels %}
+        <text x="{{ l.x }}" y="{{ l.y }}" fill="#aaa" font-size="10" text-anchor="middle">{{ l.text }}</text>
+        {% endfor %}
+    </svg>
+    <p style="font-size: 0.85em; margin-top: 8px;">
+        {% for l in usage.legend %}
+        <span style="margin-right: 16px; white-space: nowrap;">
+            <span style="display: inline-block; width: 10px; height: 10px; background: {{ l.color }}; margin-right: 5px;"></span>{{ l.model }}
+            <span style="color: var(--text-muted);">{{ l.tokens }}</span>
+        </span>
+        {% endfor %}
+    </p>
+</div>
+
+{# ---------------------------------------------------------------- cost #}
+<div class="about-section">
+    <h2>Cost per month</h2>
+    <p style="color: var(--text-muted); font-size: 0.85em; margin-bottom: 8px;">
+        "API value" is an estimate: what the same tokens would cost at pay-per-use API prices.
+        {% if usage.paid_known %}The white line is what was paid, as typed in under Settings ({{ usage.currency }}).
+        {% else %}Type your plan price in under <a href="/settings#ai-tooling">Settings</a> to compare it with what you pay.{% endif %}
+    </p>
+    {% if usage.month_chart %}
+    <svg viewBox="0 0 {{ usage.month_chart.width }} {{ usage.month_chart.height }}" role="img"
+         aria-label="API value and paid amount per month"
+         style="width: 100%; max-width: {{ usage.month_chart.width }}px; display: block;">
+        <line x1="0" x2="{{ usage.month_chart.width }}" y1="{{ usage.month_chart.base_y }}" y2="{{ usage.month_chart.base_y }}" stroke="#555" stroke-width="1"/>
+        {% for b in usage.month_chart.bars %}
+        <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" fill="{{ b.color }}"><title>{{ b.title }}</title></rect>
+        {% endfor %}
+        {% for l in usage.month_chart.lines %}
+        <line x1="{{ l.x1 }}" x2="{{ l.x2 }}" y1="{{ l.y }}" y2="{{ l.y }}" stroke="#f0f0f0" stroke-width="2"><title>{{ l.title }}</title></line>
+        {% endfor %}
+        {% for l in usage.month_chart.labels %}
+        <text x="{{ l.x }}" y="{{ l.y }}" fill="#aaa" font-size="10" text-anchor="middle">{{ l.text }}</text>
+        {% endfor %}
+    </svg>
+    {% endif %}
+    <table class="about-table" style="margin-top: 10px;">
+        <tr><th>Month</th><th>API value (estimate, USD)</th><th>Paid ({{ usage.currency }})</th></tr>
+        {% for m in usage.months | reverse %}
+        <tr>
+            <td>{{ m.month }}</td>
+            <td>{{ m.value_text }}</td>
+            <td>{% if m.paid_text %}{{ m.paid_text }}{% else %}<span style="color: var(--text-muted);">not set</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% if usage.unpriced %}
+    <p style="color: var(--warning); font-size: 0.85em; margin-top: 8px;">
+        No price known for: {{ usage.unpriced | join(", ") }}. These count as 0; add a line under Settings.
+    </p>
+    {% endif %}
+</div>
+
+{# ---------------------------------------------------------------- projects #}
+<div class="about-section">
+    <h2>By folder, last 30 days</h2>
+    <table class="about-table">
+        <tr><th>Folder Claude Code ran in</th><th>Tokens</th><th>API value (USD)</th><th>Share</th></tr>
+        {% for p in usage.projects %}
+        <tr>
+            <td><code>{{ p.name }}</code></td>
+            <td>{{ p.tokens }}</td>
+            <td>{{ p.value }}</td>
+            <td>
+                <span style="display: inline-block; height: 8px; width: {{ p.share }}px; background: var(--accent); margin-right: 6px;"></span>{{ p.share }} %
+            </td>
+        </tr>
+        {% endfor %}
+    </table>
+</div>
+{% endif %}
+
+{# ---------------------------------------------------------------- inventory #}
+{% macro scope_cell(row) %}
+    {% if row.scope == 'user' %}everywhere
+    {% else %}{{ 'this project, private' if row.scope == 'local' else 'this project' }}:
+        <span style="color: var(--text-muted);">{{ row.project }}</span>{% endif %}
+{% endmacro %}
+{% macro link_cell(url) %}
+    {% if url %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ url | replace('https://github.com/', '') | replace('https://', '') }}</a>{% endif %}
+{% endmacro %}
+<div class="about-section">
+    <h2>Installed</h2>
+    <table class="about-table">
+        {% for item in inventory %}
+        <tr>
+            <td>{{ item.label }}</td>
+            <td><strong>{{ item.value }}</strong></td>
+            <td style="color: var(--text-muted); font-size: 0.88em;">{{ item.detail }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+</div>
+
+<div class="about-section">
+    <h2>Plugins</h2>
+    <div style="margin: 8px 0 12px;">
+        <button class="btn" hx-post="/htmx/ai-updates-check" hx-target="#ai-content" hx-swap="innerHTML"
+                hx-indicator="#ai-updates-spinner">
+            Check for updates
+            <span id="ai-updates-spinner" class="htmx-indicator"><span class="spinner"></span></span>
+        </button>
+        <span style="color: var(--text-muted); font-size: 0.85em; margin-left: 8px;">
+            {% if details.checked_at %}Last checked {{ details.checked_at }} ·
+                {{ details.updates }} update{{ '' if details.updates == 1 else 's' }} available
+            {% else %}Not checked yet. The check asks GitHub for the marketplace lists; nothing is installed.{% endif %}
+        </span>
+        {% if details.places %}
+        <label style="margin-left: 14px; font-size: 0.85em; color: var(--text-muted);">Show
+            <select onchange="for (const r of document.querySelectorAll('#ai-plugins tr[data-place]')) r.style.display = (!this.value || r.dataset.place === this.value) ? '' : 'none';">
+                <option value="">all</option>
+                <option value="everywhere">active everywhere</option>
+                {% for place in details.places %}<option value="{{ place }}">{{ place }}</option>{% endfor %}
+            </select>
+        </label>
+        {% endif %}
+    </div>
+    {% if notice %}<p style="margin: 0 0 12px;"><strong>{{ notice }}</strong></p>{% endif %}
+    {% if details.plugins %}
+    <table id="ai-plugins" class="about-table" style="font-size: 0.9em;">
+        <tr><th>Plugin</th><th>Version</th><th>Update</th><th>Active for</th><th>Switched</th><th>Skills</th><th>Installed</th><th>Source</th></tr>
+        {% for p in details.plugins %}
+        <tr data-place="{{ p.project or 'everywhere' }}">
+            <td><strong>{{ p.name }}</strong>
+                <div style="color: var(--text-muted); font-size: 0.9em;">{{ p.description }}</div>
+                <div style="color: var(--text-muted); font-size: 0.85em;">from marketplace {{ p.marketplace }}</div></td>
+            <td style="white-space: nowrap;">{{ p.version or '?' }}</td>
+            <td>{% if p.status.state == 'update' %}<span class="health-sev health-sev-low">{{ p.status.text }}</span>
+                    <button class="btn" style="margin-top: 6px; font-size: 0.85em;" hx-post="/htmx/ai-plugin-update"
+                            hx-vals='{{ {"key": p.key, "scope": p.scope, "project": p.project} | tojson }}'
+                            hx-target="#ai-content" hx-swap="innerHTML"
+                            hx-confirm="Update {{ p.name }}{% if p.project %} for {{ p.project }}{% endif %}? This runs Claude Code's plugin updater."
+                            hx-disabled-elt="this">Update</button>
+                {% elif p.status.state == 'ok' %}<span style="color: var(--green);">{{ p.status.text }}</span>
+                {% else %}<span style="color: var(--text-muted);">{{ p.status.text }}</span>{% endif %}</td>
+            <td>{{ scope_cell(p) }}</td>
+            <td>{% if p.enabled is sameas true %}<span style="color: var(--green);">on</span>
+                {% elif p.enabled is sameas false %}off
+                {% else %}<span style="color: var(--text-muted);">not listed</span>{% endif %}</td>
+            <td>{{ p.skills or '' }}</td>
+            <td style="white-space: nowrap;">{{ p.installed }}{% if p.updated and p.updated != p.installed %}
+                <div style="color: var(--text-muted); font-size: 0.85em;">updated {{ p.updated }}</div>{% endif %}</td>
+            <td>{{ link_cell(p.link) }}</td>
+        </tr>
+        {% endfor %}
+    </table>
+    {% else %}
+    <p style="color: var(--text-muted);">No plugins installed.</p>
+    {% endif %}
+
+    {% if details.synced %}
+    <details style="margin-top: 14px;">
+        <summary style="cursor: pointer; color: var(--accent); font-size: 0.9em;">
+            {{ details.synced | length }} plugins that come with the claude.ai account (managed there, not updated here)</summary>
+        <table class="about-table" style="margin-top: 10px; font-size: 0.9em;">
+            <tr><th>Plugin</th><th>Version</th><th>Skills</th><th>Source</th></tr>
+            {% for p in details.synced %}
+            <tr><td><strong>{{ p.name }}</strong>
+                    <div style="color: var(--text-muted); font-size: 0.9em;">{{ p.description }}</div></td>
+                <td>{{ p.version }}</td><td>{{ p.skills or '' }}</td><td>{{ link_cell(p.link) }}</td></tr>
+            {% endfor %}
+        </table>
+    </details>
+    {% endif %}
+</div>
+
+<div class="about-section">
+    <h2>Skills, MCP servers, hooks</h2>
+    <details>
+        <summary style="cursor: pointer; color: var(--accent); font-size: 0.9em;">
+            {{ details.skills | length }} skills in the user's skills folder (active everywhere)</summary>
+        <table class="about-table" style="margin-top: 10px; font-size: 0.9em;">
+            <tr><th>Skill</th><th>Origin</th><th>Version</th><th>Your copy</th><th>At the source</th><th>Source</th></tr>
+            {% for s in details.skills %}
+            <tr><td><strong>{{ s.name }}</strong>
+                    <div style="color: var(--text-muted); font-size: 0.9em;">{{ s.description }}</div></td>
+                <td style="white-space: nowrap;">{% if s.origin == 'own' %}<span class="health-sev" style="background: #1f3a4a; color: var(--accent);">CUSTOM</span>
+                    {% if s.note %}<div style="color: var(--text-muted); font-size: 0.85em; white-space: normal;">{{ s.note }}</div>{% endif %}
+                    {% elif s.origin == 'copied' %}downloaded
+                    {% else %}<span style="color: var(--text-muted);">not stated</span>{% endif %}</td>
+                <td>{{ s.version }}</td><td style="white-space: nowrap;">{{ s.changed }}</td>
+                <td>{% if s.status.state == 'update' %}<span class="health-sev health-sev-low">{{ s.status.text }}</span>
+                    {% elif s.status.state == 'ok' %}<span style="color: var(--green);">{{ s.status.text }}</span>
+                    {% else %}<span style="color: var(--text-muted);">{{ s.status.text }}</span>{% endif %}</td>
+                <td>{{ link_cell(s.link) }}</td></tr>
+            {% endfor %}
+        </table>
+        <p style="color: var(--text-muted); font-size: 0.85em;">These are plain copies without a marketplace. "Check for updates" compares the date of your copy with the last change of the skill at its source, for skills that name one: a GitHub address in a SOURCE.txt file next to SKILL.md (best: the address of the SKILL.md file itself), or in the skill's header. A SOURCE.txt that starts with "own:" marks a skill you wrote yourself. Nothing is overwritten.</p>
+    </details>
+    <details style="margin-top: 10px;">
+        <summary style="cursor: pointer; color: var(--accent); font-size: 0.9em;">
+            {{ details.servers | length }} MCP servers</summary>
+        <table class="about-table" style="margin-top: 10px; font-size: 0.9em;">
+            <tr><th>Server</th><th>Active for</th><th>Kind</th><th>Runs</th></tr>
+            {% for s in details.servers %}
+            <tr><td><strong>{{ s.name }}</strong></td><td>{{ scope_cell(s) }}</td><td>{{ s.kind }}</td><td>{{ s.runs }}</td></tr>
+            {% endfor %}
+        </table>
+    </details>
+    <details style="margin-top: 10px;">
+        <summary style="cursor: pointer; color: var(--accent); font-size: 0.9em;">
+            {{ details.hooks | length }} hooks in the user settings</summary>
+        <table class="about-table" style="margin-top: 10px; font-size: 0.9em;">
+            <tr><th>When</th><th>Matcher</th><th>Command</th></tr>
+            {% for h in details.hooks %}
+            <tr><td>{{ h.event }}</td><td>{{ h.matcher }}</td><td><code>{{ h.command }}</code></td></tr>
+            {% endfor %}
+        </table>
+    </details>
+</div>
