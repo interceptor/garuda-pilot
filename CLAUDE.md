@@ -68,7 +68,7 @@ poetry run pytest tests/test_foo.py::test_bar   # single test
 1. On a branch: bump version in `pyproject.toml`, commit, push, open a pull request
 2. When CI is green: `gh pr merge <n> --squash --delete-branch`
 3. `gh release create vX.Y.Z --target master --title "vX.Y.Z" --notes "..."`  ← creates the tag and triggers the PyPI publish
-4. `pipx upgrade garuda-pilot` to install; then update `aur/PKGBUILD` (pkgver + sha256 of the PyPI sdist)
+4. `pipx upgrade garuda-pilot` to install; then update `aur/PKGBUILD` (pkgver + sha256 of the GitHub tag archive `archive/vX.Y.Z.tar.gz`)
 
 Dependencies: Dependabot opens grouped pull requests (`.github/dependabot.yml`). The published ranges in `pyproject.toml` must allow the fixed versions, the lock file alone does not protect pip/pipx users.
 
