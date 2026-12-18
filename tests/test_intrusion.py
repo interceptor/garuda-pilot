@@ -180,6 +180,78 @@ def test_classify_exe_appimage_has_stable_key():
     assert a.key == b.key == "appimage:Obsidi"
 
 
+_CID = "302a58e14ba34d0fcc0d0c74f0a512c861b78428c2e2ababe672aae23d760b89"
+
+
+@pytest.mark.parametrize("cgroup", [
+    f"0::/system.slice/docker-{_CID}.scope\n",                       # docker, systemd cgroup driver
+    f"12:pids:/docker/{_CID}\n0::/docker/{_CID}\n",                  # docker, cgroupfs driver
+    f"0::/machine.slice/libpod-{_CID}.scope/container\n",            # podman
+])
+def test_container_id_found_in_cgroup(cgroup):
+    assert it.container_id(cgroup) == _CID[:12]
+
+
+@pytest.mark.parametrize("cgroup", [
+    "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-firefox.scope\n",
+    "0::/system.slice/docker.service\n",                             # the docker daemon itself runs on the host
+    "",
+])
+def test_container_id_none_for_host_process(cgroup):
+    assert it.container_id(cgroup) is None
+
+
+def test_parse_container_names():
+    text = f"{_CID} paperless\nad97f494b3979ed04ad86cd566140c7038a3a496b1391366ab4ce48d7d04c907 paperless-redis\n\n"
+    assert it.parse_container_names(text) == {"302a58e14ba3": "paperless", "ad97f494b397": "paperless-redis"}
+
+
+def test_busy_item_container_process_is_named_after_its_container():
+    # paperless inside docker: /usr/local/bin/python3.14 exists only in the container, pacman never owns it
+    a = it.busy_item("/usr/local/bin/python3.14", 92.0, owned=False, container="paperless")
+    b = it.busy_item("/usr/bin/gs", 85.0, owned=False, container="paperless")
+    assert a.key == b.key == "cpu:container:paperless"          # one accept covers the whole container
+    assert a.level == LOOK
+    assert "container paperless" in a.label and "/usr/local/bin/python3.14" in a.label
+    assert "not belong to an installed package" not in a.reason
+
+
+def test_busy_item_other_container_is_a_separate_finding():
+    assert it.busy_item("/bin/miner", 99.0, owned=False, container="new-thing").key == "cpu:container:new-thing"
+
+
+def test_busy_item_container_wins_over_a_path_the_host_happens_to_own():
+    # /usr/bin/python3 exists on the host too; the process still runs the container's copy
+    assert it.busy_item("/usr/bin/python3", 90.0, owned=True, container="paperless").key == "cpu:container:paperless"
+
+
+def test_busy_item_host_process_unchanged():
+    assert it.busy_item("/usr/bin/firefox", 95.0, owned=True, container=None) is None
+    unowned = it.busy_item("/home/mike/bin/tool", 91.4, owned=False, container=None)
+    assert unowned.key == "cpu:/home/mike/bin/tool"
+    assert unowned.label == "High CPU (91% of a core) from /home/mike/bin/tool"
+    assert unowned.reason == "busy program that does not belong to an installed package"
+
+
+def test_busy_item_says_when_and_how_long_it_was_measured():
+    # The page shows the last check, not the present: the finding must not read as "happening now".
+    c = it.busy_item("/usr/local/bin/python3.14", 92.0, owned=False, container="paperless",
+                     measured=it.measured_text(2.0, "2026-12-18 21:48"))
+    h = it.busy_item("/home/mike/bin/tool", 91.0, owned=False, container=None,
+                     measured=it.measured_text(2.0, "2026-12-18 21:48"))
+    for item in (c, h):
+        assert item.reason.endswith("Measured for 2 seconds at 2026-12-18 21:48; it may be over by now.")
+    assert c.reason.startswith("busy program inside a container. ")
+    assert h.reason.startswith("busy program that does not belong to an installed package. ")
+    assert c.key == "cpu:container:paperless" and h.key == "cpu:/home/mike/bin/tool"   # keys stay stable
+
+
+def test_measured_text_wording():
+    assert it.measured_text(2.0, "2026-12-18 21:48") == "Measured for 2 seconds at 2026-12-18 21:48; it may be over by now."
+    assert it.measured_text(1.0, "2026-12-18 09:05") == "Measured for 1 second at 2026-12-18 09:05; it may be over by now."
+    assert it.measured_text(0.5, "2026-12-18 09:05") == "Measured for 0.5 seconds at 2026-12-18 09:05; it may be over by now."
+
+
 def test_busy_pids():
     before = {1: 100, 2: 100, 3: 100}
     after = {1: 300, 2: 110, 4: 500}          # pid 3 ended, pid 4 is new

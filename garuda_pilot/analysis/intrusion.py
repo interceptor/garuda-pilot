@@ -377,6 +377,52 @@ def busy_pids(before: dict[int, int], after: dict[int, int], interval: float,
     return busy
 
 
+_CONTAINER_RE = re.compile(r"(?:docker[-/]|libpod-)([0-9a-f]{64})")
+
+
+def container_id(cgroup_text: str) -> str | None:
+    """Short id of the docker/podman container a process runs in, from /proc/<pid>/cgroup."""
+    m = _CONTAINER_RE.search(cgroup_text)
+    return m.group(1)[:12] if m else None
+
+
+def parse_container_names(text: str) -> dict[str, str]:
+    """`docker ps --no-trunc --format '{{.ID}} {{.Names}}'` -> {short id: name}."""
+    names = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            names[parts[0][:12]] = parts[1]
+    return names
+
+
+def measured_text(seconds: float, when: str) -> str:
+    """Says that a CPU reading is a short sample from the time of the check, not the present."""
+    unit = "second" if seconds == 1 else "seconds"
+    return f"Measured for {seconds:g} {unit} at {when}; it may be over by now."
+
+
+def busy_item(path: str, pct: float, owned: bool, container: str | None, measured: str = "") -> Item | None:
+    """Finding for a process that keeps a core busy, or None when it is a packaged host program."""
+    tail = f". {measured}" if measured else ""
+    if container:
+        # The path is inside the container, so asking pacman about it says nothing.
+        return Item(key=f"cpu:container:{container}",
+                    label=f"High CPU ({pct:.0f}% of a core) from {path} in container {container}",
+                    reason="busy program inside a container" + tail)
+    if owned:
+        return None
+    return Item(key=f"cpu:{path}", label=f"High CPU ({pct:.0f}% of a core) from {path}",
+                reason="busy program that does not belong to an installed package" + tail)
+
+
+def _container_of(pid: int) -> str | None:
+    try:
+        return container_id(Path(f"/proc/{pid}/cgroup").read_text())
+    except OSError:
+        return None
+
+
 async def check_processes(cpu_interval: float = 2.0) -> CheckOutput:
     out = CheckOutput()
     items: dict[str, Item] = {}
@@ -403,15 +449,22 @@ async def check_processes(cpu_interval: float = 2.0) -> CheckOutput:
     await asyncio.sleep(cpu_interval)
     after = {pid: t for pid in exes if (t := _cpu_ticks(pid)) is not None}
     busy = busy_pids(before, after, cpu_interval, os.sysconf("SC_CLK_TCK"))
+    names: dict[str, str] | None = None
+    measured = measured_text(cpu_interval, datetime.now().strftime("%Y-%m-%d %H:%M"))
     for pid, pct in sorted(busy.items(), key=lambda kv: -kv[1])[:8]:
         path = exes[pid].removesuffix(" (deleted)")
-        owned = await _run("pacman", "-Qqo", path, timeout=10)
-        unowned = owned[0] != 0 if owned is not None else not path.startswith(_SYSTEM_PREFIXES)
-        if unowned:
-            key = f"cpu:{path}"
-            items.setdefault(key, Item(
-                key=key, label=f"High CPU ({pct:.0f}% of a core) from {path}",
-                reason="busy program that does not belong to an installed package"))
+        cid = _container_of(pid)
+        if cid:
+            if names is None:
+                ps = await _run("docker", "ps", "--no-trunc", "--format", "{{.ID}} {{.Names}}", timeout=10)
+                names = parse_container_names(ps[1]) if ps and ps[0] == 0 else {}
+            item = busy_item(path, pct, owned=False, container=names.get(cid, cid), measured=measured)
+        else:
+            owned = await _run("pacman", "-Qqo", path, timeout=10)
+            is_owned = owned[0] == 0 if owned is not None else path.startswith(_SYSTEM_PREFIXES)
+            item = busy_item(path, pct, owned=is_owned, container=None, measured=measured)
+        if item:
+            items.setdefault(item.key, item)
     out.items = list(items.values())
     if hidden:
         out.notes.append(f"{hidden} processes of other users: where their binary lives is not visible without root.")
