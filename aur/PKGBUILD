@@ -1,6 +1,6 @@
 # Maintainer: Mike <mike@example.com>
 pkgname=garuda-pilot
-pkgver=0.6.0
+pkgver=0.6.1
 pkgrel=1
 pkgdesc="Upgrade management dashboard for Garuda Linux and Arch-based distros"
 arch=('any')
@@ -30,7 +30,7 @@ optdepends=(
     'fwupd: firmware update check in hardening tips'
 )
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/v${pkgver}.tar.gz")
-sha256sums=('f7474127a13f1ecaae221b19dab9369d375adc9342303f41c23ff91268442fe9')
+sha256sums=('745900a610bddcf843e2db3dbaee7c73ab361f87382c570144e35b7dc741e8af')
 
 build() {
     cd "${pkgname}-${pkgver}"
