@@ -46,14 +46,14 @@ garuda-pilot = "garuda_pilot.__main__:main"
 
 [tool.poetry.dependencies]
 python = ">=3.11"
-fastapi = ">=0.135,<1"
+fastapi = ">=0.168.2,<1"
 starlette = ">=1.3.1,<2"
 anyio = ">=4.14.2,<5"
-uvicorn = {extras = ["standard"], version = ">=0.34,<1"}
+uvicorn = {extras = ["standard"], version = ">=0.58.0,<1"}
 jinja2 = "^3.1"
 aiosqlite = "^0.20"
 httpx = ">=0.28,<1"
-python-multipart = ">=0.0.31,<0.1"
+python-multipart = ">=0.0.36,<0.1"
 
 [tool.poetry.group.dev.dependencies]
 pytest = ">=9.0.3,<10"
